@@ -69,6 +69,10 @@ export const LIBRARY: LibraryExercise[] = [
     aliases: ["front lever straddle"],
   }),
   barHold("front_lever_full", "Full front lever", "back", ["skill_strength"]),
+  // Not a step, and apart from the tuck, so assisted seconds do not mix with real ones.
+  barHold("front_lever_tuck_band", "Band-assisted tuck front lever", "back", ["skill_strength"], {
+    aliases: ["assisted tuck front lever"],
+  }),
   barReps("front_lever_raise_tuck", "Tuck front lever raise", "back", ["skill_strength"]),
   barReps("front_lever_row_tuck", "Tuck front lever row", "back", ["skill_strength"]),
   barReps("front_lever_negative", "Front lever negative", "back", ["skill_strength"]),

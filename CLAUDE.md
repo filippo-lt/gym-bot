@@ -20,7 +20,7 @@ pnpm db:migrate            # needs MIGRATION_DATABASE_URL (Supabase session pool
 pnpm plan:parse [--plan <file>] [--overrides <file>]  # plan JSON → seed/plan.parsed.json + seed/review/plan-review.{md,csv}; another plan file writes seed/<name>.parsed.json + seed/review/<name>-review.{md,csv}
 pnpm plan:seed [--dry-run] [--plan <file>] [--overrides <file>] # refuses while any open issue remains
 pnpm exercises:seed [--dry-run] # adds the catalog's missing exercises and equipment; insert only, never changes a row
-pnpm plan:agent sample|prepare|check <plan.json>  # offline; `run` calls the API and costs money (docs/PLAN-AGENT.md)
+pnpm plan:agent sample|prepare|check <plan.json>  # offline; `run` and `review` call the API and cost money (docs/PLAN-AGENT.md)
 pnpm check:setup           # env + DB + Telegram getMe + Anthropic ping
 pnpm backup                # read-only: JSON + CSV zip of DATABASE_URL into backups/ (git-ignored)
 pnpm backup:restore <file> [--dry-run] [--allow-remote]   # needs RESTORE_DATABASE_URL; empty, migrated target only
@@ -108,7 +108,9 @@ Scripts load `.env.local`, then `.env`, via `scripts/load-env.ts`. Production co
 ### Plan agent (offline prototype, `src/plan-agent/`, `docs/PLAN-AGENT.md`)
 
 - A Claude Managed Agent drafts the next 12-week plan from a training export. Not connected to Telegram or production; nothing is seeded. `export` (`export-history.ts`) reads the DB, read only: history through the progression loaders, never its own plan table queries, never free text. `pnpm plan:agent run` costs money and needs `--spend` and the owner's approval.
+- After the draft, `coachReview` (`coach-review.ts`, one Messages call that never sees the writer's rationale) reviews it, and the writer revises once. `--budget` covers both.
 - `checkDraft` (real `buildPlan` + `applyOverrides`) on the host is the verdict, never the agent's claim. It never resolves a flag.
+- Lessons from earlier plans: personal ones in `goals.feedback` / `current_maxes` (private goals file), general ones as prompt rules or checks by PR (`docs/PLAN-AGENT.md` "Learning from feedback").
 - The repo is public: only made-up history (`synthetic: true`) goes into it. Work files live in `.plan-agent/` (git-ignored).
 
 ## Domain rules that are easy to break
