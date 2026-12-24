@@ -388,7 +388,8 @@ describe("coach review", () => {
         "new-exercises.json": proposals,
       },
     });
-    const goals = { primary: "In the lifter's words", secondary: "", notes: "" };
+    const feedback = [{ date: "2026-03-01", source: "coach", text: "Sets began at the maximum." }];
+    const goals = { primary: "In the lifter's words", secondary: "", notes: "", feedback };
     await runPlanAgent(
       options(f.client, {
         files: [{ name: "export.json", content: JSON.stringify({ goals }) }],
@@ -396,6 +397,7 @@ describe("coach review", () => {
     );
     const params = JSON.stringify(f.named("messages.stream")[0]?.args[0]);
     expect(params).toContain("In the lifter's words");
+    expect(params).toContain("Sets began at the maximum.");
     expect(params).toContain("Made up");
     expect(params).toContain("longest_day_minutes");
     expect(params).not.toContain("SECRET");

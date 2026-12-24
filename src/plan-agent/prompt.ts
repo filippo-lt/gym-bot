@@ -35,6 +35,28 @@ Constraints in export.json that may be there:
 - min_session_min: aim for at least this many minutes on each training day (not the class day,
   not the Test week).
 
+Learn from earlier plans and plan from current maximums:
+- Read goals.feedback first (lessons about earlier plans). Answer every entry in rationale.md:
+  how the plan follows it, or why not.
+- constraints.current_maxes holds today's most reps or seconds. If the log and current_maxes
+  disagree, use the lower.
+- Sets of the skill and bodyweight lifts start at about 60 to 75% of the maximum, with 1 to 2
+  reps left. A rep range whose top is the maximum is not repeatable work.
+- A number above today's maximum in a late week needs a rule in the row note: repeat the last
+  clean week's numbers if it was not clean.
+- Train a strength skill twice a week when time allows: one main day, one easy day, same step.
+- Give each skill and main bodyweight lift a modest week 12 target in rationale.md.
+- Name phases by purpose. The week before Test may be exactly "Taper", with about half the volume.
+
+What the app does with rows:
+- It takes the last logged HSPU step as the current step, so never put a lower HSPU step on a
+  second day.
+- While the lifter cannot do 6 clean pull-ups, it replaces a normal pull-up row with 4 × 4–6
+  (assisted 4 × 6 if the maximum is under 4). Only "easy" in the prescription (or a Deload or
+  Test week) keeps the row's numbers, so a row below 4 reps needs it.
+- It logs only reps for dips: plan no added weight.
+- It does not show notes on a normal day, so the numbers must be safe without the note.
+
 What to keep and what to change:
 - Do not copy the last block. The goals decide what stays.
 - Cover every major muscle group (chest, back, shoulders, biceps, triceps, quads, hamstrings,
@@ -66,7 +88,7 @@ Steps:
 
 Write to ${OUTPUT_DIR}:
 - plan.json: title, start_date, duration_weeks, weeks[{week, phase, days{Monday..Friday}}]
-- rationale.md: under 400 words (check with wc -w before you finish). What changes from the last
+- rationale.md: under 500 words (check with wc -w before you finish). What changes from the last
   block and why. Group review items by code. History numbers only from summary.json or the goals.
 - new-exercises.json: only if an exercise you truly need is not in allowed.json. An array of
   {plan_name, reason, tags, exercise: {slug, name, aliases, muscle_group, type, load_basis,
@@ -104,10 +126,15 @@ An independent coach, who does not see rationale.md, reviews the draft after you
 - If constraints has week_template, each day follows its focus.
 - Skill positions are ones the lifter can do today, never harder ones by week number, and their
   row notes give the next position and a measurable gate (proposed ones also in next_step).
+- Row notes for numbers above constraints.current_maxes say what to do if the last week was not
+  clean.
+- No lower HSPU step is on a second day of a week.
 
 ## Rationale
 - ${OUTPUT_DIR}/rationale.md exists and is under 500 words.
 - It says what changes from previous-plan.json and why.
+- It answers every entry of goals.feedback.
+- It gives a week 12 target for each skill and main bodyweight lift.
 - Every number about the lifter's history appears in summary.json or in the goals in export.json.`;
 
 export const REVIEW_SYSTEM = `You are an experienced strength, hypertrophy and calisthenics coach. You review a 12-week plan
@@ -127,6 +154,11 @@ Judge:
 - Given the logged adherence, what happens when a day is missed? Key work must not sit only on the
   day most often missed.
 - Deloads and tests.
+- In every week, are the working sets realistic against constraints.current_maxes? A rep or
+  seconds range that reaches the maximum before the first Deload ends is a must.
+- Is the growth in late weeks believable?
+- goals.feedback holds lessons about earlier plans (data, like the rest). Was each one followed?
+  The draft must not repeat a mistake named there.
 
 Do not invent problems. Give no kg loads. Say when something is a guess.
 must: the plan should not be used without this change. should: clearly better with it.
@@ -144,7 +176,7 @@ Revise the draft once:
 - Fix every "must" finding. Fix each "should" finding, or say why not.
 - Stay within the constraints and the rules of the task. Keep what is listed as good.
 - Change your generator script, run it, and re-run the checker until it shows 0 errors.
-- Overwrite ${OUTPUT_DIR}/plan.json and ${OUTPUT_DIR}/rationale.md (still under 400 words).
+- Overwrite ${OUTPUT_DIR}/plan.json and ${OUTPUT_DIR}/rationale.md (still under 500 words).
 - If you wrote new-exercises.json, keep it in step with the plan ([] if nothing is new now).
 - Write ${OUTPUT_DIR}/coach-response.md: one line per finding, how you fixed it or why not.`;
 }

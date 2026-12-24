@@ -9,7 +9,7 @@ import { type CheckContext, checkDraft, formatReport } from "../src/plan-agent/c
 import { type CoachReview, formatReview } from "../src/plan-agent/coach-review.js";
 import { ExportError, exportHistory } from "../src/plan-agent/export-history.js";
 import {
-  GoalsFileSchema,
+  goalsFileSchema,
   trainingExportSchema,
   withGoals,
 } from "../src/plan-agent/export-schema.js";
@@ -90,7 +90,8 @@ function realPath(path: string): string {
 
 async function exportCommand(): Promise<number> {
   if (!values.goals) throw new ExportError("export needs --goals <file>.");
-  const goals = readInput("--goals", values.goals, GoalsFileSchema);
+  const ladder = loadHspuLadder(resolve(root, "seed/hspu-ladder.json"));
+  const goals = readInput("--goals", values.goals, goalsFileSchema(ladder));
   for (const flag of ["from", "to"] as const) {
     if (values[flag] !== undefined && !z.iso.date().safeParse(values[flag]).success) {
       throw new ExportError(`--${flag} must be a date like 2026-10-31.`);
@@ -109,7 +110,7 @@ async function exportCommand(): Promise<number> {
   try {
     const { data, leftOut } = await exportHistory(getDb(), {
       goals,
-      ladder: loadHspuLadder(resolve(root, "seed/hspu-ladder.json")),
+      ladder,
       ...(values.from ? { from: values.from } : {}),
       to: values.to ?? trainingDate(new Date()),
     });
@@ -145,7 +146,7 @@ async function load(exportPath: string) {
   const hspuLadder = loadHspuLadder(resolve(root, "seed/hspu-ladder.json"));
   const exported = readInput("--export", exportPath, trainingExportSchema(hspuLadder));
   const data = values.goals
-    ? withGoals(exported, readInput("--goals", values.goals, GoalsFileSchema))
+    ? withGoals(exported, readInput("--goals", values.goals, goalsFileSchema(hspuLadder)))
     : exported;
   const previousPlan = readPlanFile(resolve(root, "seed/hybrid-strength-plan.json"));
   return {

@@ -87,6 +87,32 @@ The export holds the goals, the constraints and the logged history. The format i
 - `current_positions`: the front lever positions you can do today, as catalog slugs (for example
   `["front_lever_tuck"]`). The hardest one counts.
 
+Two more fields are optional.
+
+- `constraints.current_maxes`: what you can do today. One entry per exercise (catalog slug), with
+  `reps` or `seconds`. `hspu` also needs `step` (a slug of `seed/hspu-ladder.json`), one entry per
+  step.
+- `goals.feedback`: lessons about earlier plans, each with `date`, `source` (`lifter`, `coach` or
+  `external`) and `text` (up to 500 characters). The writer and the reviewer read them.
+
+An invented example:
+
+```json
+"goals": {
+  "primary": "…", "secondary": "…", "notes": "…",
+  "feedback": [
+    { "date": "2026-03-01", "source": "lifter", "text": "The first weeks had sets at my maximum." }
+  ]
+},
+"constraints": {
+  "current_maxes": [
+    { "exercise": "dip", "reps": 20 },
+    { "exercise": "front_lever_tuck", "seconds": 25 },
+    { "exercise": "hspu", "step": "pike_push_up", "reps": 15 }
+  ]
+}
+```
+
 `--goals f` takes a JSON file `{ "synthetic": …, "goals": …, "constraints": … }`, with the same
 parts as in the export. It replaces the goals and constraints of the export. The data counts as
 made up only if both files say `synthetic: true`. So real goals with made-up history still need
@@ -186,14 +212,22 @@ Checks on top of the plan import:
 |---|---|---|
 | `day_focus_missing` | error | Outside Test weeks, a templated day has no row with a `must_have` tag. |
 | `day_focus_other` | error | A day with `only` has a row with none of those tags, also in Test weeks. |
-| `hspu_step_back` | error | In a training week, a named HSPU step is below one of an earlier week. "Current step" rows are not compared. |
+| `hspu_step_back` | error | In a training week, a named HSPU step is below one of an earlier day or week. "Current step" rows are not compared. |
 | `proposal_next_step` | error | A new skill position has no `next_step`. |
 | `position_by_date` | error | A new skill position is not used in week 1. Without `current_positions`, also a front lever position. |
 | `position_too_hard` | error | A front lever position is above the hardest one in `current_positions`. |
-| `volume_drop` | review | A training week has over 20% fewer hard sets than the last one. |
+| `near_max` | error | Up to and including the first Deload (all weeks without one), a row of 2 or more sets goes over 75% of its current maximum (rounded down, at least 1). |
+| `above_max` | review | After the first Deload, such a row goes over the maximum itself. |
+| `pull_up_replaced` | review | With a pull-up maximum under 6, a normal row has no "easy", so the bot would replace its sets. |
+| `muscle_group_missing` | review | A major muscle group has no hard sets in a training week (timed holds do not count; a `Taper` week is skipped). |
+| `volume_drop` | review | A training week has over 20% fewer hard sets than the last one. Not for a week whose phase is `Taper`. |
 
 The checker knows your front lever position only from `current_positions`. For other skills it
 cannot know which position you can do today, so check that yourself.
+
+`near_max` and `above_max` read `current_maxes`. They look only at rows whose first exercise is
+that one, not at Test weeks, extra sets or single sets. An HSPU row counts for its named step; with no
+named step ("Current progression") for the hardest step in `current_maxes`.
 
 A training week is a week that is not Deload or Test. The report also prints sets per muscle group
 for each week.
@@ -205,6 +239,14 @@ them apart.
 The checker reads the plan with the same code as the real plan import. It does not judge if the
 training is good, and it does not read `rationale.md`. The coach review judges the training, and you
 decide.
+
+## Learning from feedback
+
+The agents do not learn by themselves between runs. After each plan:
+
+1. Add one entry per lesson to `goals.feedback` in your private goals file.
+2. Update `current_maxes` there.
+3. A lesson that is true for everyone becomes a prompt rule or a check, by pull request.
 
 ## What the first run showed
 

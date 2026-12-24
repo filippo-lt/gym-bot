@@ -8,7 +8,7 @@ import { bundleChecker } from "../../src/plan-agent/bundle.js";
 import { isBlockingFlag } from "../../src/plan-agent/check-draft.js";
 import {
   ConstraintsSchema,
-  GoalsFileSchema,
+  goalsFileSchema,
   trainingExportSchema,
   withGoals,
 } from "../../src/plan-agent/export-schema.js";
@@ -106,6 +106,21 @@ describe("constraints", () => {
     expect(ok({ current_positions: [] })).toBe(false);
   });
 
+  it("current_maxes: reps or seconds, a step for hspu only, no duplicates", () => {
+    const maxes = (...current_maxes: object[]) => ok({ current_maxes });
+    const hspu = { exercise: "hspu", step: "pike_push_up", reps: 7 };
+    expect(maxes({ exercise: "dip", reps: 8 }, hspu, { ...hspu, step: "full_wall_hspu" })).toBe(
+      true,
+    );
+    expect(maxes({ exercise: "dip" })).toBe(false);
+    expect(maxes({ exercise: "dip", reps: 8, seconds: 8 })).toBe(false);
+    expect(maxes({ exercise: "dip", reps: 0 })).toBe(false);
+    expect(maxes({ exercise: "nope", reps: 8 })).toBe(false);
+    expect(maxes({ exercise: "hspu", reps: 8 })).toBe(false);
+    expect(maxes({ exercise: "dip", step: "pike_push_up", reps: 8 })).toBe(false);
+    expect(maxes(hspu, hspu)).toBe(false);
+  });
+
   it("rejects a minimum over the maximum, and unknown days or tags", () => {
     expect(ok({ min_session_min: c.max_session_min })).toBe(true);
     expect(ok({ min_session_min: c.max_session_min + 1 })).toBe(false);
@@ -123,9 +138,20 @@ describe("goals file", () => {
   };
 
   it("replaces goals and constraints only", () => {
-    const out = withGoals(data, GoalsFileSchema.parse(file));
+    const out = withGoals(data, goalsFileSchema(hspuLadder).parse(file));
     expect(out).toEqual({ ...data, goals: file.goals, constraints: file.constraints });
-    expect(GoalsFileSchema.safeParse({ ...file, sessions: [] }).success).toBe(false);
+    expect(goalsFileSchema(hspuLadder).safeParse({ ...file, sessions: [] }).success).toBe(false);
+  });
+
+  it("takes feedback, and checks HSPU steps against the ladder", () => {
+    const parse = (change: object) => goalsFileSchema(hspuLadder).safeParse({ ...file, ...change });
+    const entry = { date: "2026-03-01", source: "lifter", text: "x".repeat(500) };
+    const goals = (feedback: object) => ({ goals: { ...file.goals, feedback: [feedback] } });
+    expect(parse(goals(entry)).data?.goals.feedback).toEqual([entry]);
+    expect(parse(goals({ ...entry, text: "x".repeat(501) })).success).toBe(false);
+    expect(parse(goals({ ...entry, source: "bot" })).success).toBe(false);
+    const current_maxes = [{ exercise: "hspu", step: "nope", reps: 3 }];
+    expect(parse({ constraints: { ...file.constraints, current_maxes } }).success).toBe(false);
   });
 
   it.each([

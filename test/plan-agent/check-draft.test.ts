@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { type CheckContext, checkDraft, formatReport } from "../../src/plan-agent/check-draft.js";
 import { sampleExport } from "../../src/plan-agent/sample-history.js";
+import { CATALOG_BY_SLUG, PLAN_NAME_MAP } from "../../src/plan-import/exercise-catalog.js";
+import { FRONT_LEVER_STEPS } from "../../src/plan-import/exercise-library.js";
 import { type Draft, handMadeDraft, row, rowsOf, seedContext, seedRaw } from "./fixtures.js";
 
 const codes = (list: { code: string }[]) => [...new Set(list.map((f) => f.code))].sort();
@@ -24,9 +26,16 @@ describe("checkDraft on the current plan file", () => {
       "hspu_step_from_state",
       "max_reps",
       "missing_reps",
+      "muscle_group_missing",
       "optional_extra",
     ]);
-    expect(r.review).toHaveLength(12);
+    // The current plan has no direct biceps, glutes or calves work.
+    expect(r.review.filter((f) => f.code === "muscle_group_missing").map((f) => f.ref)).toEqual([
+      "biceps",
+      "glutes",
+      "calves",
+    ]);
+    expect(r.review).toHaveLength(15);
     expect(r.stats).toMatchObject({ weeks: 12, rows: 322 });
   });
 });
@@ -441,17 +450,17 @@ describe("volume and HSPU order", () => {
     expect(r.errors.map((f) => f.code)).toEqual(["hspu_step_back"]);
   });
 
-  it("two named steps in one week: the order of the days does not matter", () => {
-    for (const steps of [
-      ["Partial-ROM wall HSPU 2 × 3", "HSPU negative 2 × 3"],
-      ["HSPU negative 2 × 3", "Partial-ROM wall HSPU 2 × 3"],
-    ]) {
-      const plan = JSON.parse(hspu(5, steps[0] as string));
-      const { Tuesday, Friday } = plan.weeks[4].days;
-      const row = Tuesday.find((x: { exercise: string }) => x.exercise === "HSPU progression");
-      Friday.push({ ...row, prescription: steps[1], time: "1 min" });
-      expect(errorsOf(JSON.stringify(plan))).toEqual([]);
-    }
+  it.each([
+    ["Partial-ROM wall HSPU 2 × 3", "HSPU negative 2 × 3", ["hspu_step_back"]],
+    ["HSPU negative 2 × 3", "Partial-ROM wall HSPU 2 × 3", []],
+  ])("two steps in one week: %s, then %s", (tuesday, friday, codes) => {
+    const plan = JSON.parse(hspu(5, tuesday));
+    const { Tuesday, Friday } = plan.weeks[4].days;
+    const first = Tuesday.find((x: { exercise: string }) => x.exercise === "HSPU progression");
+    Friday.push({ ...first, prescription: friday, time: "1 min" });
+    // The order of the days in the file does not matter.
+    plan.weeks[4].days = { Friday, ...plan.weeks[4].days };
+    expect(checkDraft(JSON.stringify(plan), seedContext).errors.map((f) => f.code)).toEqual(codes);
   });
 
   it.each([
@@ -472,4 +481,180 @@ describe("volume and HSPU order", () => {
     expect(formatReport(r)).toContain("timed holds are not counted");
     expect(formatReport(r)).not.toContain("Timed sets");
   });
+});
+
+describe("current maxes", () => {
+  type Max = NonNullable<CheckContext["constraints"]["current_maxes"]>[number];
+  const dip = (reps: number): Max => ({ exercise: "dip", reps });
+  const uses = (list: [week: number, prescription: string][], exercise = "Dip") =>
+    handMadeDraft((d) => {
+      for (const [week, prescription] of list) {
+        Object.assign(row(d, week, "Monday", "Lat pulldown"), { exercise, prescription });
+      }
+    });
+  const found = (raw: string, max: Max) => {
+    const r = checkDraft(raw, withConstraints({ current_maxes: [max] }));
+    return [...r.errors, ...r.review].filter((f) => /_max$/.test(f.code));
+  };
+
+  it.each([
+    [5, 3],
+    [8, 6],
+    [1, 1],
+  ])("near_max: a maximum of %i allows %i", (max, allowed) => {
+    expect(found(uses([[1, `3 × ${allowed}`]]), dip(max))).toEqual([]);
+    const over = found(uses([[1, `3 × ${allowed + 1}`]]), dip(max));
+    expect(over.map((f) => [f.code, f.ref])).toEqual([["near_max", "dip"]]);
+    expect(over[0]?.detail).toContain(`allowed top ${allowed}; planned w1: ${allowed + 1}`);
+  });
+
+  it("holds use seconds: a maximum of 4s allows 3s", () => {
+    const max: Max = { exercise: "front_lever_tuck", seconds: 4 };
+    const hold = (s: number) => uses([[1, `4 × ${s}s`]], "Tuck front lever");
+    expect(found(hold(3), max)).toEqual([]);
+    expect(found(hold(4), max).map((f) => f.code)).toEqual(["near_max"]);
+  });
+
+  it("one finding per code, split at the first Deload", () => {
+    const raw = uses([
+      [1, "3 × 7"],
+      [4, "3 × 7"],
+      [5, "3 × 8"],
+      [6, "3 × 9"],
+      [7, "3 × 10"],
+    ]);
+    const r = found(raw, dip(8));
+    expect(r.map((f) => f.code)).toEqual(["near_max", "above_max"]);
+    expect(r[0]?.detail).toContain("w1: 7, w4: 7");
+    expect(r[1]?.detail).toContain("w6: 9, w7: 10.");
+  });
+
+  it("reads the top of a range, and the maximum itself is fine after the first Deload", () => {
+    expect(found(uses([[1, "3 × 5–7"]]), dip(8)).map((f) => f.code)).toEqual(["near_max"]);
+    expect(found(uses([[5, "3 × 6–8"]]), dip(8))).toEqual([]);
+  });
+
+  it("an HSPU row with no named step counts for the hardest step", () => {
+    const raw = handMadeDraft((d) =>
+      Object.assign(row(d, 1, "Tuesday", "HSPU progression"), {
+        prescription: "Current progression 4 × 6",
+      }),
+    );
+    const maxes: Max[] = [
+      { exercise: "hspu", step: "pike_push_up", reps: 7 },
+      { exercise: "hspu", step: "feet_elevated_pike", reps: 5 },
+    ];
+    const r = checkDraft(raw, withConstraints({ current_maxes: maxes }));
+    expect(r.errors.map((f) => f.ref)).toContain("hspu feet_elevated_pike");
+    expect(r.errors.find((f) => f.ref === "hspu pike_push_up")?.detail ?? "").not.toContain(
+      "w1: 6",
+    );
+  });
+
+  it("pull_up_replaced: a normal row while the maximum is under 6", () => {
+    const codes = (reps: number, prescription: string) => {
+      const raw = handMadeDraft((d) => {
+        for (const w of d.weeks) {
+          const r = rowsOf(d, w.week, "Monday").find(
+            (x) => /pull-up/i.test(x.exercise) && !/warm|test/i.test(x.exercise),
+          );
+          if (r) r.prescription = prescription;
+        }
+      });
+      const max: Max = { exercise: "pull_up", reps };
+      return checkDraft(raw, withConstraints({ current_maxes: [max] })).review.filter(
+        (f) => f.code === "pull_up_replaced",
+      );
+    };
+    expect(codes(5, "4 × 3")).toHaveLength(1);
+    expect(codes(5, "4 × 3 easy")).toEqual([]);
+    expect(codes(6, "4 × 3")).toEqual([]);
+  });
+
+  it("without a Deload every week is held to the near_max limit", () => {
+    const raw = handMadeDraft((d) => {
+      for (const w of d.weeks) if (w.phase === "Deload") w.phase = "Base";
+      Object.assign(row(d, 11, "Monday", "Lat pulldown"), {
+        exercise: "Dip",
+        prescription: "3 × 7",
+      });
+    });
+    expect(found(raw, dip(8)).map((f) => f.code)).toEqual(["near_max"]);
+  });
+
+  it("skips single sets and Test weeks", () => {
+    const raw = handMadeDraft((d) => {
+      const dips = { exercise: "Dip", prescription: "3 × 12" };
+      Object.assign(row(d, 1, "Monday", "Lat pulldown"), { ...dips, prescription: "1 × 8" });
+      Object.assign(rowsOf(d, 12, "Monday")[0] ?? {}, dips);
+    });
+    expect(found(raw, dip(8))).toEqual([]);
+  });
+
+  it("an HSPU maximum holds only for its own step", () => {
+    const raw = handMadeDraft((d) =>
+      Object.assign(row(d, 1, "Tuesday", "HSPU progression"), {
+        prescription: "Feet-elevated pike push-up 4 × 6",
+      }),
+    );
+    const max = (step: string): Max => ({ exercise: "hspu", step, reps: 7 });
+    expect(found(raw, max("feet_elevated_pike")).map((f) => f.ref)).toContain(
+      "hspu feet_elevated_pike",
+    );
+    expect(found(raw, max("full_wall_hspu"))).toEqual([]);
+  });
+});
+
+describe("muscle groups and Taper", () => {
+  const missing = (raw: string) =>
+    checkDraft(raw, seedContext).review.filter((f) => f.code === "muscle_group_missing");
+  const group = (name: string) =>
+    CATALOG_BY_SLUG.get(PLAN_NAME_MAP[name]?.options[0] ?? "")?.muscle_group;
+  const noChest = (phase?: string) =>
+    handMadeDraft((d) => {
+      const week = d.weeks[10];
+      for (const [day, rows] of Object.entries(week?.days ?? {})) {
+        Object.assign(week?.days ?? {}, {
+          [day]: rows.filter((r) => group(r.exercise) !== "chest"),
+        });
+      }
+      if (phase) Object.assign(week ?? {}, { phase });
+    });
+
+  it("names the weeks without hard sets, but not a Taper week", () => {
+    const chest = (raw: string) => missing(raw).find((f) => f.ref === "chest");
+    expect(chest(seedRaw)).toBeUndefined();
+    expect(chest(noChest())?.detail).toContain("week 11:");
+    expect(chest(noChest("Taper"))).toBeUndefined();
+    expect(missing(noChest("Taper")).map((f) => f.detail)).not.toContainEqual(
+      expect.stringContaining("11"),
+    );
+  });
+
+  it("a Taper week has no volume_drop", () => {
+    const thin = (phase?: string) =>
+      handMadeDraft((d) => {
+        for (const day of ["Monday", "Tuesday", "Friday"]) {
+          for (const r of rowsOf(d, 11, day))
+            r.prescription = r.prescription.replace(/^\d(–\d)? ×/, "1 ×");
+        }
+        if (phase) Object.assign(d.weeks[10] ?? {}, { phase });
+      });
+    const drops = (raw: string) =>
+      checkDraft(raw, seedContext).review.filter((f) => f.code === "volume_drop");
+    expect(drops(thin()).map((f) => f.ref)).toEqual(["week 11"]);
+    expect(drops(thin("Taper"))).toEqual([]);
+  });
+});
+
+it("accepts the band-assisted tuck front lever at the tuck position", () => {
+  const raw = handMadeDraft((d) =>
+    Object.assign(row(d, 1, "Monday", "Lat pulldown"), {
+      exercise: "Band-assisted tuck front lever",
+      prescription: "4 × 8s",
+    }),
+  );
+  const ctx = withConstraints({ current_positions: ["front_lever_tuck"] });
+  expect(checkDraft(raw, ctx).errors).toEqual([]);
+  expect(FRONT_LEVER_STEPS.map((s) => s.slug)).not.toContain("front_lever_tuck_band");
 });

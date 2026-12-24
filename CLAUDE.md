@@ -110,6 +110,7 @@ Scripts load `.env.local`, then `.env`, via `scripts/load-env.ts`. Production co
 - A Claude Managed Agent drafts the next 12-week plan from a training export. Not connected to Telegram or production; nothing is seeded. `export` (`export-history.ts`) reads the DB, read only: history through the progression loaders, never its own plan table queries, never free text. `pnpm plan:agent run` costs money and needs `--spend` and the owner's approval.
 - After the draft, `coachReview` (`coach-review.ts`, one Messages call that never sees the writer's rationale) reviews it, and the writer revises once. `--budget` covers both.
 - `checkDraft` (real `buildPlan` + `applyOverrides`) on the host is the verdict, never the agent's claim. It never resolves a flag.
+- Lessons from earlier plans: personal ones in `goals.feedback` / `current_maxes` (private goals file), general ones as prompt rules or checks by PR (`docs/PLAN-AGENT.md` "Learning from feedback").
 - The repo is public: only made-up history (`synthetic: true`) goes into it. Work files live in `.plan-agent/` (git-ignored).
 
 ## Domain rules that are easy to break

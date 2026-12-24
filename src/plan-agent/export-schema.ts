@@ -40,6 +40,22 @@ const DaySchema = z.strictObject({
   only: z.array(z.enum(TAGS)).min(1).optional(),
 });
 
+const count = z.number().int().positive();
+
+const MaxSchema = z
+  .strictObject({
+    exercise: exerciseSlug,
+    step: z.string().optional(),
+    reps: count.optional(),
+    seconds: count.optional(),
+  })
+  .refine((m) => (m.reps === undefined) !== (m.seconds === undefined), "give reps or seconds")
+  .refine((m) => (m.exercise === "hspu") === (m.step !== undefined), {
+    path: ["step"],
+    message: "required for hspu, not allowed otherwise",
+  });
+
+/** Without the ladder, so step slugs are not checked: use `goalsFileSchema` or the export's. */
 export const ConstraintsSchema = z
   .strictObject({
     start_date: isoDate.refine((d) => new Date(`${d}T00:00:00Z`).getUTCDay() === 1, "not a Monday"),
@@ -52,6 +68,14 @@ export const ConstraintsSchema = z
     avoid_exercises: z.array(exerciseSlug),
     /** Skill positions the lifter can do today. The hardest one counts. */
     current_positions: z.array(position).min(1).optional(),
+    /** What the lifter can do today: most reps, or longest hold, per exercise. */
+    current_maxes: z
+      .array(MaxSchema)
+      .refine(
+        (list) => new Set(list.map((m) => `${m.exercise} ${m.step}`)).size === list.length,
+        "two maximums for one exercise and step",
+      )
+      .optional(),
     week_template: z
       .strictObject({
         Monday: DaySchema.optional(),
@@ -68,28 +92,46 @@ export const ConstraintsSchema = z
   });
 export type Constraints = z.infer<typeof ConstraintsSchema>;
 
+/** Lessons about earlier plans. */
+const FeedbackSchema = z.strictObject({
+  date: isoDate,
+  source: z.enum(["lifter", "coach", "external"]),
+  text: z.string().min(1).max(500),
+});
+
 const GoalsSchema = z.strictObject({
   primary: z.string(),
   secondary: z.string(),
   notes: z.string(),
+  feedback: z.array(FeedbackSchema).max(50).optional(),
 });
+
+/** HSPU steps are checked against the ladder, so these schemas are built from it. */
+function constraintsSchema(ladder: HspuStep[]) {
+  const steps = new Set(ladder.map((s) => s.slug));
+  return ConstraintsSchema.refine(
+    (c) => (c.current_maxes ?? []).every((m) => m.step === undefined || steps.has(m.step)),
+    { path: ["current_maxes"], message: "unknown HSPU step" },
+  );
+}
 
 /** `--goals`: goals and constraints that replace those of the export. */
-export const GoalsFileSchema = z.strictObject({
-  synthetic: z.boolean(),
-  goals: GoalsSchema,
-  constraints: ConstraintsSchema,
-});
-export type GoalsFile = z.infer<typeof GoalsFileSchema>;
+export function goalsFileSchema(ladder: HspuStep[]) {
+  return z.strictObject({
+    synthetic: z.boolean(),
+    goals: GoalsSchema,
+    constraints: constraintsSchema(ladder),
+  });
+}
+export type GoalsFile = z.infer<ReturnType<typeof goalsFileSchema>>;
 
-/** HSPU steps are checked against the ladder, so the schema is built from it. */
 export function trainingExportSchema(ladder: HspuStep[]) {
   const steps = new Set(ladder.map((s) => s.slug));
   return z.strictObject({
     synthetic: z.boolean(),
     as_of: isoDate,
     goals: GoalsSchema,
-    constraints: ConstraintsSchema,
+    constraints: constraintsSchema(ladder),
     bodyweight: z.array(z.strictObject({ date: isoDate, kg: z.number().positive() })),
     sessions: z.array(
       z.strictObject({

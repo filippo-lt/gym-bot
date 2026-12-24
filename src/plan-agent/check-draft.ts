@@ -48,8 +48,28 @@ export interface CheckResult {
 }
 
 export const DAY_KEYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"] as const;
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"] as const;
 export const DELOAD_PHASE = "Deload";
 export const TEST_PHASE = "Test";
+/** The easy week before a Test: fewer sets on purpose, but not a Deload. */
+export const TAPER_PHASE = "Taper";
+/** In the catalog's `muscle_group` names. */
+const MAJOR_GROUPS = [
+  "chest",
+  "back",
+  "shoulders",
+  "biceps",
+  "triceps",
+  "quads",
+  "hamstrings",
+  "glutes",
+  "calves",
+  "core",
+];
+/** Share of a maximum that is still repeatable work. */
+const WORKING_SHARE = 0.75;
+/** Clean pull-ups from which the app uses the plan's own sets (src/progression/pullup.ts). */
+const PULL_UP_GATE = 6;
 
 const ProposalSchema = z
   .strictObject({
@@ -127,6 +147,63 @@ function checkPositions(
         `allowed: ${name(allowed.slug)} or easier. Move to ${name(next.slug)} only after all ` +
           `sets at ${allowed.gate_s}s in good form in ${SKILL_GATE_SESSIONS} sessions in a row`,
       );
+    }
+  }
+}
+
+/**
+ * Planned tops against what the lifter can do today. Up to the first Deload they must leave reps
+ * in reserve; later, going over the maximum is only a question for the reader.
+ */
+function checkMaxes(
+  items: ParsedItem[],
+  weeks: ParsedPlan["weeks"],
+  maxes: Constraints["current_maxes"],
+  ladder: Map<string, number>,
+  error: (code: string, ref: string, detail: string) => void,
+  review: Finding[],
+): void {
+  const firstDeload = weeks.find((w) => w.is_deload)?.week ?? Number.POSITIVE_INFINITY;
+  const tests = new Set(weeks.filter((w) => w.is_test).map((w) => w.week));
+  const order = (step: string | undefined) => ladder.get(step ?? "") ?? 0;
+  const topStep = Math.max(0, ...(maxes ?? []).map((m) => order(m.step)));
+  for (const m of maxes ?? []) {
+    const max = m.reps ?? m.seconds ?? 0;
+    const unit = m.reps ? "reps" : "s";
+    const allowed = Math.max(1, Math.floor(WORKING_SHARE * max));
+    const near = new Map<number, number>();
+    const above = new Map<number, number>();
+    for (const item of items) {
+      if (item.sub_item !== 0 || tests.has(item.week) || (item.sets_max ?? 0) < 2) continue;
+      if (item.exercise_options[0] !== m.exercise) continue;
+      // A row with no named step ("Current progression") is on the hardest step the lifter can do.
+      if (m.step && item.hspu_step !== m.step) {
+        if (item.hspu_step !== null || order(m.step) !== topStep) continue;
+      }
+      const top = (m.reps ? item.reps_max : item.duration_s_max) ?? 0;
+      const early = item.week <= firstDeload;
+      if (top <= (early ? allowed : max)) continue;
+      const found = early ? near : above;
+      found.set(item.week, Math.max(top, found.get(item.week) ?? 0));
+    }
+    const ref = m.step ? `${m.exercise} ${m.step}` : m.exercise;
+    const planned = (found: Map<number, number>) =>
+      [...found].map(([week, top]) => `w${week}: ${top}`).join(", ");
+    if (near.size > 0) {
+      error(
+        "near_max",
+        ref,
+        `max ${max} ${unit}, allowed top ${allowed}; planned ${planned(near)}`,
+      );
+    }
+    if (above.size > 0) {
+      review.push({
+        code: "above_max",
+        ref,
+        detail:
+          `max ${max} ${unit}; planned ${planned(above)}. Only works if the maximum has grown: ` +
+          "the row note needs a rule for when it has not",
+      });
     }
   }
 }
@@ -411,6 +488,25 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
   const { items, weeks, exercises } = resolved.plan;
   stats.rows = items.filter((i) => i.sub_item === 0).length;
   checkPositions(items, c.current_positions, error);
+  const ladder = new Map(ctx.hspuLadder.map((s) => [s.slug, s.order]));
+  checkMaxes(items, weeks, c.current_maxes, ladder, error, review);
+  const pullUpMax = c.current_maxes?.find((m) => m.exercise === "pull_up")?.reps;
+  if (pullUpMax !== undefined && pullUpMax < PULL_UP_GATE) {
+    const replaced = items.filter((i) => {
+      const w = weeks.find((x) => x.week === i.week);
+      const kept = w?.is_deload || w?.is_test || i.modifiers.includes("easy");
+      return i.sub_item === 0 && i.exercise_options[0] === "pull_up" && !kept;
+    });
+    if (replaced.length > 0) {
+      review.push({
+        code: "pull_up_replaced",
+        ref: "pull_up",
+        detail:
+          `max ${pullUpMax}: the app replaces rows without "easy" by its own sets ` +
+          `(week ${[...new Set(replaced.map((i) => i.week))].join(", ")})`,
+      });
+    }
+  }
 
   for (const item of items) {
     const ref = `${item.key} ${item.plan_name}`;
@@ -444,7 +540,6 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
   }
 
   const catalog = new Map(exercises.map((e) => [e.slug, e]));
-  const ladder = new Map(ctx.hspuLadder.map((s) => [s.slug, s.order]));
   let lastTraining: number | null = null;
   let lastBuild: { week: number; hard: number } | null = null;
   let topStep: { slug: string; order: number; ref: string } | null = null;
@@ -466,7 +561,7 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
     }
     stats.hard_sets_per_week.push(hard);
 
-    if (build) {
+    if (build && w.phase !== TAPER_PHASE) {
       if (lastBuild && hard < lastBuild.hard * 0.8) {
         review.push({
           code: "volume_drop",
@@ -477,9 +572,12 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
         });
       }
       lastBuild = { week: w.week, hard };
-      // Compared with earlier weeks only, so the order of the days does not matter.
-      const before = topStep;
-      for (const item of own) {
+    }
+    if (build) {
+      // The app takes the last logged step as the current one, so a lower one later is a step back.
+      const inOrder = WEEKDAYS.flatMap((day) => own.filter((i) => i.weekday === day));
+      for (const item of inOrder) {
+        const before = topStep;
         const order = ladder.get(item.hspu_step ?? "");
         if (order === undefined) continue;
         const ref = `${item.key} ${item.plan_name}`;
@@ -501,7 +599,7 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
       );
     }
 
-    for (const [n, day] of (["mon", "tue", "wed", "thu", "fri"] as const).entries()) {
+    for (const [n, day] of WEEKDAYS.entries()) {
       const rows = own.filter((i) => i.weekday === day && i.sub_item === 0);
       const template = c.week_template?.[DAY_KEYS[n] as (typeof DAY_KEYS)[number]];
       if (template) {
@@ -532,6 +630,20 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
       }
     }
   });
+  const training = weeks.flatMap((w, i) =>
+    w.is_deload || w.is_test || w.phase === TAPER_PHASE ? [] : [{ week: w.week, i }],
+  );
+  for (const muscle of MAJOR_GROUPS) {
+    const none = training.filter(({ i }) => !stats.sets_per_muscle_group[muscle]?.[i]);
+    if (none.length === 0) continue;
+    review.push({
+      code: "muscle_group_missing",
+      ref: muscle,
+      detail:
+        `no hard sets in week ${none.map((w) => w.week).join(", ")}: ` +
+        "explain in rationale.md which other work covers it",
+    });
+  }
   return done();
 }
 
