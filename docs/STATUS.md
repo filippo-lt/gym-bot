@@ -4,7 +4,13 @@ Where GymBot stands, what is still open, and what comes next. Update this file a
 
 _Last updated: 19 Oct 2026 (M6–M9 live-tested in Telegram Web on Mon 19 Oct; fixes for what it found are in a PR to `dev`, not deployed yet)._
 
-## Coaching notes in the session (24 Dec 2026): not merged, not deployed
+## Engine rules for the next plan (24 Dec 2026): not merged, not deployed
+
+Friday after a heavy class also reduces `vertical_pull` and `front_lever` (new tag) and offers a skip for `vertical_press`; no reduction raises sets, and timed holds are reduced too. A RED day shows the front lever at easy volume. HSPU advance needs the step's own minimum reps and ignores `easy` sessions; the test row shows the plan's text. No migration.
+
+Open: the next plan's Friday lever item is not in the exercise catalog yet; when it is added it needs the `front_lever` tag, or point one does not apply to it.
+
+## Coaching notes in the session (24 Dec 2026): merged to `dev`, not deployed
 
 `/today`, `/session`, `/next` and the morning message show the plan's note under each open exercise (pain rules, stop rules, missed-day rules), and `get_session` returns it as `plan_note`. Before, a note appeared only on a heavy Thursday without advice. A swapped exercise keeps the note, prefixed with the planned exercise's name. No migration.
 

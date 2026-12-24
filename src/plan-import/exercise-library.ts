@@ -54,24 +54,26 @@ const barHold = row("timed", null, "pullup");
 const cardio = row("hiit", null, null);
 const mobility = row("mobility", null, null);
 
+const FRONT_LEVER: Tag[] = ["skill_strength", "front_lever"];
+
 export const LIBRARY: LibraryExercise[] = [
   // Front lever: one exercise per position (see FRONT_LEVER_STEPS), then its strength work.
-  barHold("front_lever_tuck", "Tuck front lever", "back", ["skill_strength"], {
+  barHold("front_lever_tuck", "Tuck front lever", "back", FRONT_LEVER, {
     aliases: ["front lever tuck"],
   }),
-  barHold("front_lever_advanced_tuck", "Advanced tuck front lever", "back", ["skill_strength"], {
+  barHold("front_lever_advanced_tuck", "Advanced tuck front lever", "back", FRONT_LEVER, {
     aliases: ["front lever advanced tuck", "adv tuck front lever"],
   }),
-  barHold("front_lever_one_leg", "One-leg front lever", "back", ["skill_strength"], {
+  barHold("front_lever_one_leg", "One-leg front lever", "back", FRONT_LEVER, {
     aliases: ["single-leg front lever"],
   }),
-  barHold("front_lever_straddle", "Straddle front lever", "back", ["skill_strength"], {
+  barHold("front_lever_straddle", "Straddle front lever", "back", FRONT_LEVER, {
     aliases: ["front lever straddle"],
   }),
-  barHold("front_lever_full", "Full front lever", "back", ["skill_strength"]),
-  barReps("front_lever_raise_tuck", "Tuck front lever raise", "back", ["skill_strength"]),
-  barReps("front_lever_row_tuck", "Tuck front lever row", "back", ["skill_strength"]),
-  barReps("front_lever_negative", "Front lever negative", "back", ["skill_strength"]),
+  barHold("front_lever_full", "Full front lever", "back", FRONT_LEVER),
+  barReps("front_lever_raise_tuck", "Tuck front lever raise", "back", FRONT_LEVER),
+  barReps("front_lever_row_tuck", "Tuck front lever row", "back", FRONT_LEVER),
+  barReps("front_lever_negative", "Front lever negative", "back", FRONT_LEVER),
 
   // Back
   barReps("chin_up", "Chin-up", "back", ["vertical_pull"]),

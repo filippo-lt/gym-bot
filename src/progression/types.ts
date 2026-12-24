@@ -62,6 +62,8 @@ export interface SessionRec {
   /** Deload and test weeks are invalid for e1RM and for increases (SPEC 5.2, 9). */
   isDeload: boolean;
   isTest: boolean;
+  /** Logged on a planned item with the `easy` modifier. Only the HSPU advance rule reads it. */
+  isEasy?: boolean;
   /** Frozen session readiness; RED sessions are excluded from e1RM (SPEC 5.6c). */
   readiness: ReadinessLevel | null;
   /** Import with per-set data unknown: not valid for e1RM. */
@@ -111,6 +113,9 @@ export interface ItemTarget {
   setsMax: number | null;
   repsMin: number | null;
   repsMax: number | null;
+  /** Planned hold or work time of a timed item. */
+  durationSMin?: number | null;
+  durationSMax?: number | null;
   /** Never parsed from notes (SPEC 5.2 RIR targets). */
   rirMin: number | null;
   rirMax: number | null;
@@ -297,9 +302,17 @@ export interface HspuAdvanceProposal {
 // ---------------------------------------------------------------------------
 
 export type FridayAdjustment =
-  /** 2 x reps_min at RIR 3-4, or skip. */
-  | { kind: "reduce"; sets: 2; reps: number; rirMin: 3; rirMax: 4; skippable: true }
-  /** Offer to skip, no reduced prescription (unilateral legs). */
+  /** `sets` (at most 2) x reps_min at RIR 3-4, or x `holdS` seconds for a timed item (`reps` null); or skip. */
+  | {
+      kind: "reduce";
+      sets: number;
+      reps: number | null;
+      holdS?: number;
+      rirMin: 3;
+      rirMax: 4;
+      skippable: true;
+    }
+  /** Offer to skip, no reduced prescription (vertical press, unilateral legs). */
   | { kind: "offer_skip" }
   /** Deload Friday + heavy: 1 easy set or skip. */
   | { kind: "deload_reduce"; sets: 1; skippable: true }
@@ -362,6 +375,8 @@ export interface AdjustedItem {
   hidden: boolean;
   /** Medium item under /short, or an optional item. */
   optional: boolean;
+  /** RED day: the item is kept at easy volume. */
+  easy?: boolean;
   /** User may skip (Friday offer_skip, reduce, deload_reduce). */
   skipOffer: boolean;
   friday: FridayAdjustment | null;

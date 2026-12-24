@@ -12,6 +12,7 @@ const exerciseSlug = z.string().refine((s) => CATALOG_BY_SLUG.has(s), "unknown e
 export const TAGS = [
   "skill_strength",
   "skill_practice",
+  "front_lever",
   "vertical_pull",
   "vertical_press",
   "horizontal_press",

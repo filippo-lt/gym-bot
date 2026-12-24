@@ -58,8 +58,8 @@ function effectiveTarget(
   if (fri?.kind === "reduce") {
     return {
       ...target,
-      setsMin: 2,
-      setsMax: 2,
+      setsMin: fri.sets,
+      setsMax: fri.sets,
       repsMin: fri.reps,
       repsMax: fri.reps,
       rirMin: 3,
@@ -395,8 +395,16 @@ export function planSession(input: SessionInput, opts: PlanOptions = {}): Adjust
         const lastBwMax = gate.lastBwMax;
         const pp = pullupPlan(gate, eff, lastBwMax);
         let plan = pp;
+        // A reduced Friday decides sets x reps, also over the fallback volume, and drops the max test.
+        if (fri?.kind === "reduce" && fri.reps !== null) {
+          plan = { ...plan, sets: fri.sets, repsMin: fri.reps, repsMax: fri.reps };
+        } else if (fri?.kind === "deload_reduce") plan = { ...plan, sets: fri.sets };
+        if (friReduced && plan.maxTestFirst) {
+          const labels = plan.labels.filter((l) => l !== "max_test_first");
+          plan = { ...plan, maxTestFirst: false, labels };
+        }
         if (rdy?.easy) plan = { ...plan, sets: Math.min(plan.sets, rdy.easy.sets) };
-        if (pp.maxTestFirst) {
+        if (plan.maxTestFirst) {
           const fb = eff.fallback;
           plan = {
             ...plan,
@@ -434,7 +442,10 @@ export function planSession(input: SessionInput, opts: PlanOptions = {}): Adjust
         const rir = rirRange(eff, ex, true);
         const hEff = { ...eff, rirMin: rir[0], rirMax: rir[1] };
         hspu ??= hspuReps(state, hEff, input.hspuLadder);
-        if (rdy?.easy && hspu) hspu = { ...hspu, sets: Math.min(hspu.sets, rdy.easy.sets) };
+        if (fri?.kind === "reduce" && fri.reps !== null) {
+          hspu = { ...hspu, sets: fri.sets, repsMin: fri.reps, repsMax: fri.reps };
+        } else if (fri?.kind === "deload_reduce") hspu = { ...hspu, sets: fri.sets };
+        if (rdy?.easy) hspu = { ...hspu, sets: Math.min(hspu.sets, rdy.easy.sets) };
         if (!input.isTest && !hidden) {
           hspuAdvance ??= shouldProposeAdvance(hist, state, hEff, input.hspuLadder);
         }
@@ -484,6 +495,7 @@ export function planSession(input: SessionInput, opts: PlanOptions = {}): Adjust
       suggestion: sug,
       hidden,
       optional: sh?.optional === true || target.modifiers.includes("optional"),
+      easy: rdy?.easy !== undefined,
       skipOffer:
         !hidden &&
         (fri?.kind === "offer_skip" || fri?.kind === "reduce" || fri?.kind === "deload_reduce"),

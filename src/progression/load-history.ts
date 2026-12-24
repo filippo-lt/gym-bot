@@ -12,7 +12,7 @@ import {
   logGroups,
   weeklyMetrics,
 } from "../db/schema/log.js";
-import { equipment, exercises, hspuLadder } from "../db/schema/plan.js";
+import { equipment, exercises, hspuLadder, plannedItems } from "../db/schema/plan.js";
 import { proposals, readinessLogs, suggestions } from "../db/schema/progression.js";
 import { trainingDate } from "../domain/calendar.js";
 import type { Q } from "../logging/db.js";
@@ -184,11 +184,13 @@ export async function loadSessionRecs(
       e: logEntries,
       stepOrder: hspuLadder.stepOrder,
       sug: suggestions,
+      modifiers: plannedItems.modifiers,
     })
     .from(logGroups)
     .innerJoin(logEntries, eq(logEntries.groupId, logGroups.id))
     .leftJoin(hspuLadder, eq(hspuLadder.id, logGroups.hspuStepId))
     .leftJoin(suggestions, eq(suggestions.id, logGroups.suggestionId))
+    .leftJoin(plannedItems, eq(plannedItems.id, logGroups.plannedItemId))
     .where(and(...conds))
     .orderBy(
       asc(logGroups.sessionDate),
@@ -200,7 +202,9 @@ export async function loadSessionRecs(
   const byKey = new Map<string, SessionRec>();
   const allImport = new Map<string, boolean>();
   const seenGroup = new Map<string, Set<number>>();
-  for (const { g, e, stepOrder, sug } of rows) {
+  /** Sessions with a group on a planned item that is not `easy`: a mixed day is a normal session. */
+  const notEasy = new Set<string>();
+  for (const { g, e, stepOrder, sug, modifiers } of rows) {
     const key = `${g.exerciseId}|${g.sessionDate}`;
     let rec = byKey.get(key);
     if (!rec) {
@@ -229,6 +233,10 @@ export async function loadSessionRecs(
     if (!seen.has(g.id)) {
       seen.add(g.id);
       if (g.source !== "import") allImport.set(key, false);
+      if (modifiers != null) {
+        if (!modifiers.includes("easy")) notEasy.add(key);
+        rec.isEasy = !notEasy.has(key);
+      }
       if (g.plannedItemId != null && !rec.plannedItemIds.includes(g.plannedItemId)) {
         rec.plannedItemIds.push(g.plannedItemId);
       }
@@ -540,6 +548,8 @@ export async function loadSessionInput(
     setsMax: r.setsMax,
     repsMin: r.repsMin,
     repsMax: r.repsMax,
+    durationSMin: r.durationSMin,
+    durationSMax: r.durationSMax,
     rirMin: r.rirMin,
     rirMax: r.rirMax,
     modifiers: r.modifiers,

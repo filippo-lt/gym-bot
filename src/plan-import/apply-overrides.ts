@@ -33,6 +33,7 @@ const MODIFIERS = [
 const TAGS = [
   "skill_strength",
   "skill_practice",
+  "front_lever",
   "vertical_pull",
   "vertical_press",
   "horizontal_press",

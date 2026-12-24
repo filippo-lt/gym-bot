@@ -148,8 +148,8 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 **HSPU — user state, not calendar**
 - The plan names a variation in only 5 of 12 weeks; the rest say "current progression", "lower pad / harder progression", "hardest clean progression". So the **current variation + pad height is my state**, taken from my last log. Plan weeks supply only sets × reps.
 - A seeded **ladder** (from the plan: feet-elevated pike push-up → HSPU negative → partial-ROM wall HSPU → lower pad … → full wall HSPU). Pad height is a field on the same exercise, not a new one. Each step has its own default sets × reps and tempo (e.g. 5 s down only on negatives).
-- **Which reps:** if my current step is the step the plan names for that week, use the plan's sets × reps. If I'm on a different step (behind or ahead), use that step's own defaults. "At target reps" = `reps_max` for advancing.
-- Plan rule: **advance only after 2 clean sessions** (non-deload, all sets at target reps) at the current step → bot proposes the next step (confirmation). Otherwise stay.
+- **Which reps:** if my current step is the step the plan names for that week, use the plan's sets × reps. If I'm on a different step (behind or ahead), use that step's own defaults. "At target reps" for advancing = at least the higher of the reps_max in use and the current step's own minimum, so a low-rep row never advances the step by itself. An HSPU row without reps (the test) shows the plan's own text.
+- Plan rule: **advance only after 2 clean sessions** (non-deload, not on an `easy` row, all sets at target reps; easy and deload sessions neither count nor break the streak) at the current step → bot proposes the next step (confirmation). Otherwise stay.
 - Charts are per ladder step.
 
 **No load math** for `skill_practice` (handstand), HIIT, mobility, warm-ups: done / modified / skipped + note. Load math is decided by exercise **type**, never by tag.
@@ -157,10 +157,12 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 **Test week (W12):** results are stored as metrics; pull-up / HSPU maxes update the gate and the HSPU state. No other e1RM updates.
 
 **Friday auto-regulation** (by tags):
-- heavy PULL → `row` items: 2 × `reps_min` at RIR 3–4, or skip
-- heavy PUSH → `horizontal_press` items: same
+- heavy PULL → `row`, `vertical_pull` and `front_lever` items: 2 × `reps_min` at RIR 3–4, or skip
+- heavy PUSH → `horizontal_press` items: same; `vertical_press` items **offered** as skip ("can skip (heavy push Thursday)")
 - heavy LEGS → `squat` items: same; `unilateral_leg` items **offered** as skip (plan says "can be skipped")
-- Deload Friday + heavy anything: the matching items drop to 1 easy set or skip (plan note: "reduce further"); Bulgarian skipped on heavy legs.
+- A reduction never raises the sets: 2, or 1 if the item is planned with 1. A timed item (hold, no reps) gets the same number of sets of the planned hold (its lower end), with no RIR. An item with neither reps nor a hold in sets is offered as skip. Test items are not capped.
+- A reduced pull-up uses these sets and reps also while the gate is closed (not the fallback volume), and has no max test that day.
+- Deload Friday + heavy anything: the reduced items drop to 1 easy set or skip (plan note: "reduce further"); Bulgarian skipped on heavy legs.
 - Main-lift load on a reduced Friday = normal load − 15% (the normal needed load, unrounded, × 0.85), rounded toward easier — user decision 2026-10-18. Accessories hold their last valid load.
 - If Thursday wasn't reported yet, the Friday morning message asks first, then shows the session.
 
@@ -223,7 +225,7 @@ Level formula (exact):
 - **The level is computed once, at the start of the session** (first log of the day, or `/today` after 05:00) and frozen for that session. Drift during a session affects the **next** session only.
 - Heavy Thursday is **not** a readiness signal (Friday rules already handle it — no double counting).
 - YELLOW and RED sessions are excluded from drift; only RED is excluded from e1RM.
-- "Easy volume" under RED = 2 sets at RIR 3–4. RED on Thursday: the morning message says "go easy in class or skip it".
+- "Easy volume" under RED = 2 sets at RIR 3–4, never more sets than planned (a front lever hold shows these sets of the planned hold). RED on Thursday: the morning message says "go easy in class or skip it".
 
 Actions are rule-based, following the plan's priority order:
 
@@ -231,7 +233,7 @@ Actions are rule-based, following the plan's priority order:
 |---|---|
 | GREEN | Plan as written |
 | YELLOW | Drop `Low` priority items, HIIT rounds halved (rounded down, e.g. 8 → 4), main lifts: same reps, load recomputed at RIR 2.5 |
-| RED | Only `skill_strength` (pull-up, HSPU) + `skill_practice` (handstand) at easy volume + mobility; HIIT removed (Wednesday's PRIMARY is HIIT, so never filter by priority). **Friday has none of these → suggest a rest day.** |
+| RED | Only `skill_strength` (pull-up, HSPU, front lever) + `skill_practice` (handstand) at easy volume + mobility; HIIT removed (Wednesday's PRIMARY is HIIT, so never filter by priority). **Friday has none of these → suggest a rest day.** |
 | RED 2+ sessions in a row, or recovery ≤ 2 for 2 weeks | Suggest moving the next deload earlier (plan change → needs confirmation) |
 
 Claude explains the proposal in one or two sentences; I accept, adjust or ignore with buttons. Pull-up / HSPU skill work is the last thing cut (plan rule).

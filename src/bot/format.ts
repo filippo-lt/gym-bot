@@ -1,6 +1,7 @@
 import { DateTime } from "luxon";
 import { CATALOG_BY_SLUG, PLAN_NAME_MAP } from "../plan-import/exercise-catalog.js";
 import type { FallbackPrescription } from "../plan-import/types.js";
+import { HEAVY_TAGS } from "../progression/friday.js";
 import type { AdviceItem, SessionAdvice } from "../progression/session-advice.js";
 import {
   FRIDAY_ASK_CLASS,
@@ -20,6 +21,8 @@ import type {
   WeekOverview,
 } from "./session.js";
 
+export { HEAVY_TAGS };
+
 /** Telegram's hard limit for one text message. */
 export const TELEGRAM_MESSAGE_LIMIT = 4096;
 
@@ -31,12 +34,6 @@ const STATUS_ICON: Record<ItemStatus, string> = {
   done: "✓ ",
   skipped: "⏭ ",
   modified: "✎ ",
-};
-/** Friday: which item tags a heavy Thursday group touches. */
-export const HEAVY_TAGS: Record<HeavyGroup, string[]> = {
-  pull: ["row"],
-  push: ["horizontal_press"],
-  legs: ["squat", "unilateral_leg"],
 };
 const WEEKDAY_LABEL = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri" } as const;
 
@@ -195,9 +192,24 @@ function rawOnlyItem(item: SessionItem): boolean {
 /** "3 × 6–8" / HIIT / plan text, after Friday, readiness and the suggestion. */
 export function advisedPrescription(item: SessionItem, adv: AdviceItem): string {
   if (adv.hiit) return `${adv.hiit.rounds} × ${adv.hiit.work_s}s hard / ${adv.hiit.rest_s}s easy`;
-  if (adv.hspu) return `${adv.hspu.sets} × ${range(adv.hspu.repsMin, adv.hspu.repsMax)}`;
+  if (adv.hspu) {
+    // A row without reps (the test) has its own wording; there is no number to show.
+    if (item.repsMin == null && item.repsMax == null) return prescription(item);
+    return `${adv.hspu.sets} × ${range(adv.hspu.repsMin, adv.hspu.repsMax)}`;
+  }
   if (rawOnlyItem(item) || adv.pullup?.maxTestFirst) return prescription(item);
   const sug = Object.values(adv.suggestions).find((s) => s != null);
+  if (!sug && adv.friday?.kind === "reduce" && adv.friday.holdS !== undefined) {
+    return `${adv.friday.sets} × ${adv.friday.holdS}s${sideSuffix(item)}`;
+  }
+  // A timed item cut to fewer sets (deload Friday, RED day) keeps its planned hold.
+  const cut = adv.friday?.kind === "deload_reduce" || adv.easy;
+  const sets = adv.prescription?.sets;
+  const min = item.repsMin == null && item.setsMin != null ? item.durationSMin : null;
+  if (!sug && cut && sets != null && min != null) {
+    const hold = range(min, item.durationSMax ?? min);
+    return `${sets} × ${hold}s${sideSuffix(item)}`;
+  }
   const p = sug
     ? { sets: sug.sets, repsMin: sug.repsMin, repsMax: sug.repsMax }
     : adv.friday || adv.prescription?.sets != null
@@ -206,7 +218,7 @@ export function advisedPrescription(item: SessionItem, adv: AdviceItem): string 
   if (p && p.sets != null && p.repsMin != null && p.repsMax != null && sug) {
     return `${p.sets} × ${range(p.repsMin, p.repsMax)}${sideSuffix(item)}`;
   }
-  if (adv.friday && p && p.sets != null && p.repsMin != null && p.repsMax != null) {
+  if ((adv.friday || adv.easy) && p && p.sets != null && p.repsMin != null && p.repsMax != null) {
     return `${p.sets} × ${range(p.repsMin, p.repsMax)}${sideSuffix(item)}`;
   }
   return prescription(item);
@@ -215,7 +227,10 @@ export function advisedPrescription(item: SessionItem, adv: AdviceItem): string 
 export function fridayText(adv: AdviceItem, why: string): string | null {
   const f = adv.friday;
   if (!f || adv.hidden) return null;
-  if (f.kind === "reduce") return `reduced to ${f.sets} × ${f.reps} (${why}) — or skip`;
+  if (f.kind === "reduce") {
+    const what = f.holdS === undefined ? f.reps : `${f.holdS}s`;
+    return `reduced to ${f.sets} × ${what} (${why}) — or skip`;
+  }
   if (f.kind === "deload_reduce") return `1 easy set (${why}) — or skip`;
   if (f.kind === "offer_skip") return `can skip (${why})`;
   return null;
@@ -254,8 +269,18 @@ function advisedLines(item: SessionItem, n: number, adv: AdviceItem, c: AdvisedC
   if (adv.hspuStep?.padHeight != null) line += ` · pad ${adv.hspuStep.padHeight}`;
   const sug = first?.sug;
   if (sug) line += ` · RIR ${range(sug.rirMin, sug.rirMax)}`;
-  else if (adv.friday?.kind === "reduce") line += " · RIR 3–4";
-  else if (item.rirMin != null && item.rirMax != null) {
+  else if (adv.friday?.kind === "reduce") {
+    if (adv.friday.holdS === undefined) line += " · RIR 3–4";
+  } else if (
+    adv.easy &&
+    !adv.hspu &&
+    !rawOnlyItem(item) &&
+    adv.prescription?.repsMin != null &&
+    adv.prescription.rirMin != null &&
+    adv.prescription.rirMax != null
+  ) {
+    line += ` · RIR ${range(adv.prescription.rirMin, adv.prescription.rirMax)}`;
+  } else if (item.rirMin != null && item.rirMax != null) {
     line += ` · RIR ${range(item.rirMin, item.rirMax)}`;
   }
   if (item.modifiers.includes("light")) line += " · light";
@@ -283,7 +308,8 @@ function advisedLines(item: SessionItem, n: number, adv: AdviceItem, c: AdvisedC
       adv.prescription.rirMin != null && adv.prescription.rirMax != null
         ? ` · RIR ${range(adv.prescription.rirMin, adv.prescription.rirMax)}`
         : "";
-    out.push(`   <i>easy volume today: ${adv.prescription.sets} sets${rir}</i>`);
+    const sets = adv.prescription.sets === 1 ? "1 set" : `${adv.prescription.sets} sets`;
+    out.push(`   <i>easy volume today: ${sets}${rir}</i>`);
   }
   const pp = adv.pullup;
   if (!answered && pp?.maxTestFirst) {

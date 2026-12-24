@@ -63,7 +63,10 @@ export function hspuReps(state: HspuState, target: ItemTarget, ladder: HspuLadde
   };
 }
 
-/** Advance only after 2 clean non-deload sessions (all sets at reps_max) at the current step. `sessions` newest first. */
+/**
+ * Advance only after 2 clean sessions at the current step (non-deload, non-test, not on an `easy` row), every set at
+ * the higher of the row's top reps and the step's own minimum. `sessions` newest first.
+ */
 export function shouldProposeAdvance(
   sessions: SessionRec[],
   state: HspuState,
@@ -82,12 +85,14 @@ export function shouldProposeAdvance(
     to = from + 1;
   }
 
-  const targetMax = ladder ? hspuReps(state, target, ladder).repsMax : (target.repsMax ?? 0);
+  const rowMax = ladder ? hspuReps(state, target, ladder).repsMax : (target.repsMax ?? 0);
+  const stepMin = ladder?.find((l) => l.stepOrder === from)?.defaultRepsMin ?? 0;
+  const targetMax = Math.max(rowMax, stepMin);
   if (targetMax <= 0) return null;
 
-  // Deload and test sessions neither count nor break the streak.
+  // Deload, test and easy sessions neither count nor break the streak.
   const counted = newestFirst(sessions).filter(
-    (s) => s.hspuStepOrder !== null && !s.isDeload && !s.isTest,
+    (s) => s.hspuStepOrder !== null && !s.isDeload && !s.isTest && !s.isEasy,
   );
   const lastTwo = counted.slice(0, 2);
   if (lastTwo.length < 2) return null;

@@ -544,6 +544,22 @@ describe("history loading", () => {
     expect(rec.plannedItemIds).toHaveLength(1);
   });
 
+  it("marks a session on an easy planned item, not an unlinked or mixed one", async () => {
+    const id = await exId(sql, "squat");
+    const item = await itemId("w01-mon-00-0");
+    const env = (await loadPlanEnv(db)) as NonNullable<Awaited<ReturnType<typeof loadPlanEnv>>>;
+    const infos = await loadExerciseInfos(db, [id]);
+    for (const date of ["2026-09-28", "2026-10-05", "2026-10-12"]) {
+      await logGroup({ slug: "squat", date, sets: [{ reps: 5, load: 100 }] });
+    }
+    await sql`update planned_items set modifiers = '{easy}' where id = ${item}`;
+    await sql`update log_groups set planned_item_id = ${item} where session_date = '2026-09-28'`;
+    await sql`update log_groups set planned_item_id = null where session_date = '2026-10-05'`;
+    await sql`update log_groups set planned_item_id = ${await itemId("w02-mon-00-0")} where session_date = '2026-10-12'`;
+    const recs = (await loadSessionRecs(db, env, infos, [id], null)).get(id) ?? [];
+    expect(recs.map((r) => r.isEasy ?? false)).toEqual([false, false, true]);
+  });
+
   it("merges the groups of one day in set order and flags imports", async () => {
     await logGroup({
       slug: "bench_press",

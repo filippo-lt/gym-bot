@@ -35,6 +35,8 @@ export interface AdviceItem {
   hidden: boolean;
   optional: boolean;
   skipOffer: boolean;
+  /** RED day: kept at easy volume. */
+  easy?: boolean;
   friday: FridayAdjustment | null;
   /** Sets x reps x RIR actually prescribed; null in stored mode. */
   prescription: AdjustedItem["prescription"] | null;
@@ -97,6 +99,7 @@ function adviceItem(
     hidden: item.hidden || flags?.hidden === true,
     optional: item.optional || flags?.optional === true,
     skipOffer: item.skipOffer,
+    easy: item.easy,
     friday: item.friday,
     prescription: item.prescription,
     hiit: item.hiit,
