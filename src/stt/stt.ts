@@ -76,6 +76,13 @@ export function createStt(env = sttEnv()): { stt: SpeechToText; dailySecondsCap:
   return { stt, dailySecondsCap: env.STT_DAILY_SECONDS_CAP };
 }
 
+const UNSPOKEN_TYPES = new Set(["warmup", "mobility", "class", "recovery", "hiit"]);
+
+/** The prompt is short: only the names a logged set is likely to use. */
+export function vocabularyNames(catalog: { name: string; type: string }[]): string[] {
+  return catalog.filter((e) => !UNSPOKEN_TYPES.has(e.type)).map((e) => e.name);
+}
+
 /** Biases Whisper towards the user's exercise names; cut on a comma boundary. */
 export function sttVocabularyPrompt(names: string[]): string {
   const head = "Gym log. Exercises: ";

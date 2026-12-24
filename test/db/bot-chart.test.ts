@@ -116,14 +116,15 @@ describe("/chart (real DB and renderer)", () => {
     expect((await photoBytes(calls[0]?.payload ?? {})).subarray(0, 4).equals(PNG)).toBe(true);
   });
 
-  it("/chart lists the seeded main lifts as buttons", async () => {
+  it("/chart lists the logged main lifts as buttons", async () => {
+    await sql`update exercises set is_main_lift = true where slug = 'bench_press'`;
     const { calls, send } = setup();
     await send("/chart");
     const markup = calls[0]?.payload.reply_markup as {
       inline_keyboard: { callback_data: string }[][];
     };
     const data = markup.inline_keyboard.flat().map((b) => b.callback_data);
-    expect(data).toContain(`ch:${await exId(sql, "squat")}`);
-    expect(data.at(-1)).toBe("ch:v");
+    // Squat has two log groups and is listed once; bench has none.
+    expect(data).toEqual([`ch:${await exId(sql, "squat")}`, "ch:v"]);
   });
 });

@@ -519,6 +519,30 @@
       "step_kg": 2.5,
       "discrete_values": null,
       "bands": {}
+    },
+    {
+      "slug": "kettlebell",
+      "name": "Kettlebell (per hand)",
+      "base_kg": null,
+      "step_kg": 4,
+      "discrete_values": null,
+      "bands": null
+    },
+    {
+      "slug": "stack_machine",
+      "name": "Weight-stack machine",
+      "base_kg": null,
+      "step_kg": 5,
+      "discrete_values": null,
+      "bands": null
+    },
+    {
+      "slug": "plate_machine",
+      "name": "Plate-loaded machine (plates only)",
+      "base_kg": null,
+      "step_kg": 5,
+      "discrete_values": null,
+      "bands": null
     }
   ],
   "hspu_ladder": [

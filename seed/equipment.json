@@ -4,5 +4,8 @@
   {"slug": "cable_stack", "name": "Cable stack", "base_kg": null, "step_kg": 2.5, "discrete_values": null, "bands": null},
   {"slug": "row_machine", "name": "Row machine stack", "base_kg": null, "step_kg": 2.5, "discrete_values": null, "bands": null},
   {"slug": "hack_squat", "name": "Hack squat (plates on sled)", "base_kg": null, "step_kg": 2.5, "discrete_values": null, "bands": null},
-  {"slug": "pullup", "name": "Pull-up bar (added weight, bands)", "base_kg": null, "step_kg": 2.5, "discrete_values": null, "bands": {}}
+  {"slug": "pullup", "name": "Pull-up bar (added weight, bands)", "base_kg": null, "step_kg": 2.5, "discrete_values": null, "bands": {}},
+  {"slug": "kettlebell", "name": "Kettlebell (per hand)", "base_kg": null, "step_kg": 4, "discrete_values": null, "bands": null},
+  {"slug": "stack_machine", "name": "Weight-stack machine", "base_kg": null, "step_kg": 5, "discrete_values": null, "bands": null},
+  {"slug": "plate_machine", "name": "Plate-loaded machine (plates only)", "base_kg": null, "step_kg": 5, "discrete_values": null, "bands": null}
 ]

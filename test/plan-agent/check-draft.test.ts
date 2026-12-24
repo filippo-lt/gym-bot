@@ -234,8 +234,8 @@ describe("a new skill, one timed exercise per position", () => {
     },
   });
   const next = { position: "Advanced tuck", when: "all sets at 12s clean in 2 sessions" };
-  const tuck = { ...position("front_lever_tuck", "Tuck front lever"), next_step: next };
-  const advanced = position("front_lever_advanced_tuck", "Advanced tuck front lever");
+  const tuck = { ...position("back_lever_tuck", "Tuck back lever"), next_step: next };
+  const advanced = position("back_lever_advanced_tuck", "Advanced tuck back lever");
   const proposals = JSON.stringify([tuck]);
   const use = (d: Draft, week: number, exercise: string, prescription: string) =>
     Object.assign(row(d, week, "Monday", "Lat pulldown"), { exercise, prescription });
@@ -285,7 +285,7 @@ describe("a new skill, one timed exercise per position", () => {
   });
 
   it("the position name in the prescription is unparsed text", () => {
-    const r = checkDraft(draft("Tuck front lever 4 × 8–12s"), seedContext, proposals);
+    const r = checkDraft(draft("Tuck back lever 4 × 8–12s"), seedContext, proposals);
     expect(codes(r.errors)).toContain("unparsed_text");
   });
 

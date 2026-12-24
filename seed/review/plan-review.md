@@ -226,4 +226,7 @@ None. The plan is ready to seed.
 | row_machine | Row machine stack | **empty** | 2.5 | **empty** | **empty** |
 | hack_squat | Hack squat (plates on sled) | **empty** | 2.5 | **empty** | **empty** |
 | pullup | Pull-up bar (added weight, bands) | **empty** | 2.5 | **empty** | {} |
+| kettlebell | Kettlebell (per hand) | **empty** | 4 | **empty** | **empty** |
+| stack_machine | Weight-stack machine | **empty** | 5 | **empty** | **empty** |
+| plate_machine | Plate-loaded machine (plates only) | **empty** | 5 | **empty** | **empty** |
 

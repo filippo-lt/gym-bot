@@ -1,3 +1,4 @@
+import { LIBRARY } from "./exercise-library.js";
 import type { CatalogExercise, Tag } from "./types.js";
 
 function ex(
@@ -23,7 +24,7 @@ function ex(
   };
 }
 
-export const CATALOG: CatalogExercise[] = [
+const FIRST_PLAN: CatalogExercise[] = [
   ex("pull_up", "Pull-up", "back", "bodyweight_plus", "bodyweight_plus", "pullup", true, {
     aliases: ["Clean strict pull-up", "Weighted pull-up", "Clean pull-up TEST"],
   }),
@@ -123,6 +124,9 @@ export const CATALOG: CatalogExercise[] = [
   ex("class_exposure", "Thursday exposure", "full body", "class", null, null, false),
 ];
 
+/** The first plan's entries stay first and unchanged: its `resolved_hash` is seeded in production. */
+export const CATALOG: CatalogExercise[] = [...FIRST_PLAN, ...LIBRARY.map((l) => l.exercise)];
+
 export interface PlanNameEntry {
   options: string[];
   tags: Tag[];
@@ -174,6 +178,7 @@ export const PLAN_NAME_MAP: Record<string, PlanNameEntry> = {
   "Full-body recovery": entry(["full_body_recovery"], ["recovery"]),
   "Calisthenics class": entry(["calisthenics_class"], ["class"]),
   "Thursday exposure": entry(["class_exposure"], ["class"]),
+  ...Object.fromEntries(LIBRARY.map((l) => [l.exercise.name, entry([l.exercise.slug], l.tags)])),
 };
 
 /** The only plan names that are OR items. A slash anywhere else is never an OR. */
