@@ -250,7 +250,7 @@ function withProposals(plan: ParsedPlan, proposals: Map<string, Proposal>): Pars
   return { ...plan, items, exercises: [...plan.exercises, ...added.values()] };
 }
 
-const ROW_KEYS = ["block", "exercise", "prescription", "rest", "priority", "note", "time"];
+export const ROW_KEYS = ["block", "exercise", "prescription", "rest", "priority", "note", "time"];
 const CLASS_NAME = "Calisthenics class";
 /** The parser's regexes are quadratic on long digit runs, so long text is refused before parsing. */
 const MAX_TEXT = 300;

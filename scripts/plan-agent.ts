@@ -1,4 +1,4 @@
-/** `pnpm plan:agent sample | export | prepare | check | run`. See docs/PLAN-AGENT.md. */
+/** `pnpm plan:agent sample | export | prepare | check | run | review`. See docs/PLAN-AGENT.md. */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { type CheckContext, checkDraft, formatReport } from "../src/plan-agent/check-draft.js";
+import { type CoachReview, formatReview } from "../src/plan-agent/coach-review.js";
 import { ExportError, exportHistory } from "../src/plan-agent/export-history.js";
 import {
   GoalsFileSchema,
@@ -13,11 +14,13 @@ import {
   withGoals,
 } from "../src/plan-agent/export-schema.js";
 import { prepareFiles } from "../src/plan-agent/prepare.js";
-import { RUBRIC, SYSTEM_PROMPT, TASK } from "../src/plan-agent/prompt.js";
+import { REVIEW_SYSTEM, RUBRIC, SYSTEM_PROMPT, TASK } from "../src/plan-agent/prompt.js";
 import {
   DEFAULT_BUDGET_USD,
   OUTPUT_NAMES,
+  type Outputs,
   refusalReason,
+  reviewPlan,
   runPlanAgent,
   type StateStore,
 } from "../src/plan-agent/runner.js";
@@ -161,6 +164,78 @@ const store: StateStore = {
   },
 };
 
+function writeOutputs(dir: string, outputs: Outputs): void {
+  for (const name of OUTPUT_NAMES) {
+    const content = outputs[name];
+    if (content !== undefined) write(resolve(dir, name), content);
+  }
+}
+
+function writeReview(dir: string, review: CoachReview, note: string): void {
+  write(resolve(dir, "coach-review.json"), json(review));
+  write(resolve(dir, "coach-review.md"), formatReview(review, note));
+}
+
+function printReview(review: CoachReview, note: string): void {
+  console.log(`Coach verdict: ${review.verdict}. ${note}`);
+  for (const f of review.findings) {
+    if (f.severity !== "optional") {
+      console.log(`  ${f.severity} | ${f.where}: ${f.problem} -> ${f.change}`);
+    }
+  }
+}
+
+async function client(): Promise<Anthropic> {
+  await import("./load-env.js");
+  const { anthropicKeyEnv } = await import("../src/config/env.js");
+  return new Anthropic({ apiKey: anthropicKeyEnv().ANTHROPIC_API_KEY });
+}
+
+const runDir = (sessionId: string) => resolve(work, "runs", sessionId.replace(/[^\w-]/g, "_"));
+
+async function reviewCommand(planPath: string, exportPath: string): Promise<number> {
+  const { data, files, context } = await load(exportPath);
+  const plan = readFileSync(planPath, "utf8");
+  try {
+    JSON.parse(plan);
+  } catch {
+    throw new ExportError(`${planPath}: not valid JSON`);
+  }
+  const newExercises = values.new ? readFileSync(values.new, "utf8") : undefined;
+  const budgetUsd = values.budget === undefined ? DEFAULT_BUDGET_USD : Number(values.budget);
+  const guards = {
+    spend: values.spend,
+    allowRealData: values["allow-real-data"],
+    synthetic: data.synthetic,
+  };
+  const refusal = refusalReason({ ...guards, budgetUsd, reviewOnly: true });
+  if (refusal) {
+    console.error(refusal);
+    return 1;
+  }
+  const result = await reviewPlan({
+    client: await client(),
+    files,
+    plan,
+    newExercises,
+    check: checkDraft(plan, context, newExercises),
+    ...guards,
+    budgetUsd,
+    ...(values.model ? { model: values.model } : {}),
+  });
+  const cost = result.usage?.cost_usd;
+  if (cost !== undefined && cost !== null) console.log(`Review cost: $${cost.toFixed(2)}`);
+  if (!result.review) {
+    console.log(`Problem: ${result.problem}`);
+    return 1;
+  }
+  const dir = resolve(work, "reviews", new Date().toISOString().replace(/[^\dT]/g, "-"));
+  writeReview(dir, result.review, "Review only: nothing was revised.");
+  printReview(result.review, "");
+  console.log(`Saved to ${dir}`);
+  return 0;
+}
+
 async function main(): Promise<number> {
   const [command, planPath] = positionals;
 
@@ -181,6 +256,7 @@ async function main(): Promise<number> {
     write(resolve(dir, "prompt/system.md"), SYSTEM_PROMPT);
     write(resolve(dir, "prompt/task.md"), TASK);
     write(resolve(dir, "prompt/rubric.md"), RUBRIC);
+    write(resolve(dir, "prompt/review.md"), REVIEW_SYSTEM);
     console.log(`Wrote ${files.map((f) => f.name).join(", ")} and prompt/ to ${dir}`);
     return 0;
   }
@@ -198,7 +274,7 @@ async function main(): Promise<number> {
 
   if (command === "run" && values.export) {
     const { data, files, context } = await load(values.export);
-    const budgetUsd = values.budget ? Number(values.budget) : DEFAULT_BUDGET_USD;
+    const budgetUsd = values.budget === undefined ? DEFAULT_BUDGET_USD : Number(values.budget);
     const guards = {
       spend: values.spend,
       allowRealData: values["allow-real-data"],
@@ -209,10 +285,8 @@ async function main(): Promise<number> {
       console.error(refusal);
       return 1;
     }
-    await import("./load-env.js");
-    const { anthropicKeyEnv } = await import("../src/config/env.js");
     const result = await runPlanAgent({
-      client: new Anthropic({ apiKey: anthropicKeyEnv().ANTHROPIC_API_KEY }),
+      client: await client(),
       store,
       files,
       context,
@@ -220,26 +294,35 @@ async function main(): Promise<number> {
       budgetUsd,
       ...(values.model ? { model: values.model } : {}),
       log: (line) => console.log(line),
+      // Saved before the review, so a stopped command does not lose the draft.
+      onDraft: (sessionId, outputs) => writeOutputs(runDir(sessionId), outputs),
     });
-    const dir = resolve(work, "runs", result.sessionId.replace(/[^\w-]/g, "_"));
-    for (const name of OUTPUT_NAMES) {
-      const content = result.outputs[name];
-      if (content !== undefined) write(resolve(dir, name), content);
-    }
+    const dir = runDir(result.sessionId);
+    writeOutputs(dir, result.outputs);
+    if (result.firstDraft) writeOutputs(resolve(dir, "first-draft"), result.firstDraft);
+    if (result.rejected) writeOutputs(resolve(dir, "rejected-revision"), result.rejected);
+    const { review, note } = result.coach;
+    if (review) writeReview(dir, review, note);
     write(resolve(dir, "metrics.json"), json(result.metrics));
     write(resolve(dir, "check.json"), json({ check: result.check, problems: result.problems }));
     if (result.check) console.log(formatReport(result.check));
+    if (review) printReview(review, note);
     for (const p of result.problems) console.log(`Problem: ${p}`);
     console.log(`Saved to ${dir}`);
     const ok = result.problems.length === 0 && result.check && result.check.status !== "fail";
     return ok ? 0 : 1;
   }
 
+  if (command === "review" && planPath && values.export) {
+    return reviewCommand(planPath, values.export);
+  }
+
   console.error(
     "Usage: pnpm plan:agent sample | prepare [--export f] [--goals f]\n" +
       "       pnpm plan:agent export --goals f [--from d] [--to d] [--out f]\n" +
       "       pnpm plan:agent check <plan.json> [--new f] [--context f]\n" +
-      "       pnpm plan:agent run --export f [--goals f] --spend [--budget 3] [--model m] [--allow-real-data]",
+      "       pnpm plan:agent run --export f [--goals f] --spend [--budget 3] [--model m] [--allow-real-data]\n" +
+      "       pnpm plan:agent review <plan.json> --export f [--goals f] [--new f] --spend [--allow-real-data] [--budget 3]",
   );
   return 2;
 }
