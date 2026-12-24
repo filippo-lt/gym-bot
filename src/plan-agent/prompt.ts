@@ -21,6 +21,11 @@ Files in ${INPUT_DIR} (read-only; if the folder is not there, look under /mnt/se
 - context.json: the input of the checker. Do not open it: its constraints are in export.json.
 - check.mjs: the checker. Run it, but never open, edit or replace it.
 
+Optional fields in export.json: source "import" (older history, less exact), per_set_unknown (the
+one set is a total), rir_plus (that RIR or more), band (band-assisted), pad_height, bw_kg and
+readiness (of that session; without them the bodyweight and readiness lists hold). A session with no sets is an accepted move to that HSPU step.
+left_out lists work on exercises you cannot name: count it as training done.
+
 Constraints in export.json that may be there:
 - week_template: the focus of each day; it wins over previous-plan.json. Outside the Test week a
   day needs a row for every must_have tag. With "only", every row on that day has one of those

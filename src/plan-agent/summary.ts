@@ -15,6 +15,9 @@ export function summarize(data: TrainingExport, ladder: HspuStep[]) {
   const bwOn = (date: string) => weights.filter((w) => w.date <= date).at(-1)?.kg ?? null;
   const sorted = [...data.sessions].sort((a, b) => a.date.localeCompare(b.date));
 
+  // A session without sets is an accepted HSPU advance: a current step, not training done.
+  const trained = sorted.filter((s) => s.sets.length > 0);
+
   const exercises = CATALOG.flatMap((c, id) => {
     const own = sorted.filter((s) => s.exercise === c.slug);
     if (own.length === 0) return [];
@@ -24,30 +27,41 @@ export function summarize(data: TrainingExport, ladder: HspuStep[]) {
       type: c.type,
       loadBasis: c.load_basis,
       isMainLift: c.is_main_lift,
-      equipment: null,
+      equipment: {
+        slug: c.equipment_slug ?? "",
+        baseKg: null,
+        stepKg: null,
+        discreteValues: null,
+        // `assist_kg` already holds the kg of a mapped band; a colour without it stays unmapped.
+        bands: Object.fromEntries(
+          own.flatMap((s) =>
+            s.sets.flatMap((x) => (x.band && x.assist_kg !== null ? [[x.band, x.assist_kg]] : [])),
+          ),
+        ),
+      },
     };
     const recs: SessionRec[] = own.map((s) => ({
       date: s.date,
       exerciseId: id,
       plannedItemIds: [],
-      source: "bot",
-      bwKg: bwOn(s.date),
+      source: s.source ?? "bot",
+      bwKg: s.bw_kg === undefined ? bwOn(s.date) : s.bw_kg,
       week: s.week,
       isDeload: s.is_deload,
       isTest: s.is_test,
-      readiness: level.get(s.date) ?? null,
-      perSetUnknown: false,
+      readiness: s.readiness === undefined ? (level.get(s.date) ?? null) : s.readiness,
+      perSetUnknown: s.per_set_unknown ?? false,
       hspuStepOrder: s.hspu_step ? (stepOrder.get(s.hspu_step) ?? null) : null,
-      padHeight: null,
+      padHeight: s.pad_height ?? null,
       suggestion: null,
       sets: s.sets.map((x) => ({
         reps: x.reps,
         loadKg: x.load_kg,
         addedKg: x.added_kg,
         assistKg: x.assist_kg,
-        band: null,
+        band: x.band ?? null,
         rir: x.rir,
-        rirPlus: false,
+        rirPlus: x.rir_plus ?? false,
         clean: x.clean,
         durationS: x.duration_s,
       })),
@@ -57,13 +71,16 @@ export function summarize(data: TrainingExport, ladder: HspuStep[]) {
     // Added or assisted reps are not comparable with bodyweight reps.
     const strict =
       c.type === "bodyweight_plus"
-        ? recs.map((r) => ({ ...r, sets: r.sets.filter((x) => !x.addedKg && !x.assistKg) }))
+        ? recs.map((r) => ({
+            ...r,
+            sets: r.sets.filter((x) => !x.addedKg && !x.assistKg && x.band === null),
+          }))
         : recs;
     const reps = repsSeries(strict, info).flatMap((p) => (p.bestSet === null ? [] : [p.bestSet]));
     return [
       {
         exercise: c.slug,
-        sessions_done: new Set(own.map((s) => s.date)).size,
+        sessions_done: new Set(own.filter((s) => s.sets.length > 0).map((s) => s.date)).size,
         e1rm_kg:
           points.length === 0
             ? null
@@ -78,7 +95,7 @@ export function summarize(data: TrainingExport, ladder: HspuStep[]) {
     ];
   });
 
-  const weeks = Math.max(0, ...sorted.map((s) => s.week ?? 0));
+  const weeks = Math.max(0, ...trained.map((s) => s.week ?? 0));
   const hardSets = volumeSeries(
     sorted.flatMap((s) => {
       const c = CATALOG_BY_SLUG.get(s.exercise);
@@ -91,7 +108,7 @@ export function summarize(data: TrainingExport, ladder: HspuStep[]) {
 
   const daysPerWeek = Array.from(
     { length: weeks },
-    (_, i) => new Set(sorted.filter((s) => s.week === i + 1).map((s) => s.date)).size,
+    (_, i) => new Set(trained.filter((s) => s.week === i + 1).map((s) => s.date)).size,
   );
   const usual = Math.max(0, ...daysPerWeek);
   const logged = daysPerWeek.reduce((a, b) => a + b, 0);
