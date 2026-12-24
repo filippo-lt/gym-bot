@@ -19,6 +19,7 @@ pnpm db:generate           # drizzle-kit: schema change → new SQL in drizzle/
 pnpm db:migrate            # needs MIGRATION_DATABASE_URL (Supabase session pooler, 5432); no fallback
 pnpm plan:parse            # plan JSON → seed/plan.parsed.json + seed/review/plan-review.{md,csv}
 pnpm plan:seed [--dry-run] # refuses while any open issue remains
+pnpm plan:agent sample|prepare|check <plan.json>  # offline; `run` calls the API and costs money (docs/PLAN-AGENT.md)
 pnpm check:setup           # env + DB + Telegram getMe + Anthropic ping
 pnpm backup                # read-only: JSON + CSV zip of DATABASE_URL into backups/ (git-ignored)
 pnpm backup:restore <file> [--dry-run] [--allow-remote]   # needs RESTORE_DATABASE_URL; empty, migrated target only
@@ -98,6 +99,12 @@ Scripts load `.env.local`, then `.env`, via `scripts/load-env.ts`. Production co
 - **Cost guard.** Counted tokens = input + output + 1.25 × cache write + 0.1 × cache read (`countedTokens`, weights in `src/ai/constants.ts`, the same formula in SQL in `usage.ts`). Caps stay `AI_DAILY_TOKEN_CAP` / `AI_MONTHLY_TOKEN_CAP` (vision shares them) and `STT_DAILY_SECONDS_CAP`; the reply names the cap and when it resets. `/usage` shows today and the month.
 - **Backup.** `buildBackup` reads the table list, columns, keys, FKs and sequences from the Postgres catalog (`src/backup/catalog.ts`), so a new table is backed up with no code change; only `EXCLUDED_TABLES` (`inbox`, `chat_lease`) is listed. Each table is one `jsonb_agg(to_jsonb(t))` query with its row count and sha256, in one read-only snapshot; the file text is assembled from Postgres text, never re-serialised in JS. A db test fails if the catalog and the Drizzle schema exports disagree. JSON is gzipped over 10 MB and refused over 45 MB; the CSV zip (`zip.ts`, no dependency) is for spreadsheets only. `/export` and the `weekly_backup` job (Sun 18:00–23:00 Rome; failure notice only from 22:30; "too large" notice once) send a summary text, then the two documents, via `JobContext.sendFile` (`kind: "document" | "photo"`, shared with M8). The tick purges `done`/`failed` inbox rows older than 30 days after the jobs.
 - **Restore.** `pnpm backup:restore` targets `RESTORE_DATABASE_URL` only (no fallback; 6543 refused; non-local needs `--allow-remote`). It refuses an invalid file, any row in the target, or a migration/table/column mismatch, all before any insert. One transaction: the file text goes once into a temp jsonb table, tables are filled in FK order with `jsonb_populate_recordset` (original ids, numbers never pass through JS), sequences are `setval`'d past max(id), sha256 and counts are re-checked (a mismatch rolls back), then `refreshUserState`. `--dry-run` rolls back. `write_ledger`, `pending_actions` and `job_runs` come back verbatim, so old `u:`/`p:` keys still short-circuit. JSON `null` in a jsonb column comes back as SQL `NULL` (`to_jsonb` can't tell them apart). Runbook: `docs/SETUP.md` "Restore from a backup".
+
+### Plan agent (offline prototype, `src/plan-agent/`, `docs/PLAN-AGENT.md`)
+
+- A Claude Managed Agent drafts the next 12-week plan from a training export. Not connected to Telegram, the DB or production; nothing is seeded. `pnpm plan:agent run` costs money and needs `--spend` and the owner's approval.
+- `checkDraft` (real `buildPlan` + `applyOverrides`) on the host is the verdict, never the agent's claim. It never resolves a flag.
+- The repo is public: only made-up history (`synthetic: true`) goes into it. Work files live in `.plan-agent/` (git-ignored).
 
 ## Domain rules that are easy to break
 
