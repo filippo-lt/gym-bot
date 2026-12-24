@@ -5,7 +5,11 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { type CheckContext, checkDraft, formatReport } from "../src/plan-agent/check-draft.js";
-import { trainingExportSchema } from "../src/plan-agent/export-schema.js";
+import {
+  GoalsFileSchema,
+  trainingExportSchema,
+  withGoals,
+} from "../src/plan-agent/export-schema.js";
 import { prepareFiles } from "../src/plan-agent/prepare.js";
 import { RUBRIC, SYSTEM_PROMPT, TASK } from "../src/plan-agent/prompt.js";
 import {
@@ -26,6 +30,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     export: { type: "string" },
+    goals: { type: "string" },
     new: { type: "string" },
     context: { type: "string" },
     budget: { type: "string" },
@@ -45,7 +50,11 @@ const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 async function load(exportPath: string) {
   const equipment = loadEquipment(resolve(root, "seed/equipment.json"));
   const hspuLadder = loadHspuLadder(resolve(root, "seed/hspu-ladder.json"));
-  const data = trainingExportSchema(hspuLadder).parse(JSON.parse(readFileSync(exportPath, "utf8")));
+  const read = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
+  const exported = trainingExportSchema(hspuLadder).parse(read(exportPath));
+  const data = values.goals
+    ? withGoals(exported, GoalsFileSchema.parse(read(values.goals)))
+    : exported;
   const previousPlan = readPlanFile(resolve(root, "seed/hybrid-strength-plan.json"));
   return {
     data,
@@ -73,7 +82,8 @@ async function main(): Promise<number> {
   }
 
   if (command === "prepare") {
-    if (!values.export && !existsSync(samplePath)) write(samplePath, json(sampleExport()));
+    // Rewritten each time, so an old copy cannot hide a change to the sample.
+    if (!values.export) write(samplePath, json(sampleExport()));
     const { files } = await load(values.export ?? samplePath);
     const dir = resolve(work, "prepared");
     for (const f of files) write(resolve(dir, f.name), f.content);
@@ -135,8 +145,9 @@ async function main(): Promise<number> {
   }
 
   console.error(
-    "Usage: pnpm plan:agent sample | prepare [--export f] | check <plan.json> [--new f] [--context f]\n" +
-      "       pnpm plan:agent run --export f --spend [--budget 3] [--model m] [--allow-real-data]",
+    "Usage: pnpm plan:agent sample | prepare [--export f] [--goals f]\n" +
+      "       pnpm plan:agent check <plan.json> [--new f] [--context f]\n" +
+      "       pnpm plan:agent run --export f [--goals f] --spend [--budget 3] [--model m] [--allow-real-data]",
   );
   return 2;
 }

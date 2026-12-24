@@ -53,3 +53,5 @@ current step, 2 test rows with open reps.
 - The grader let two small text mistakes pass: a wrong note on HSPU in week 4, and a removed row
   called "triceps" that was "curl or triceps extension".
 - One run only. Cost and time can be different next time.
+- Afterwards the inputs, checks and instructions were changed to address these points and the cost.
+  No new run has proven it yet.

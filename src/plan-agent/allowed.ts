@@ -128,6 +128,14 @@ export function allowedValues(ladder: HspuStep[]) {
       types: { holds: "timed", reps: "bodyweight_reps" },
       prescription: "only sets × seconds or sets × reps, never the position name",
       examples: ["4 × 8–12s", "3 × 3–5"],
+      readiness:
+        "propose only positions the lifter can train from week 1 and progress seconds or reps " +
+        "within them; never schedule a harder position by week number",
+      next_step: {
+        position: "the next harder position",
+        when: 'a measurable gate, e.g. "all sets at 12s clean in 2 sessions in a row"',
+        also: "say both in the note of the position's rows",
+      },
     },
   };
 }
