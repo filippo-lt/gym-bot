@@ -1,9 +1,15 @@
 /**
- * The one reader of the plan for a date (M7). Versions and one-off overrides are applied here,
- * so callers never pick a version or a swap themselves. Reads are sequential on purpose
+ * The one reader of the plan for a date (M7). It decides which plan owns a date, and applies
+ * versions and one-off overrides, so callers never pick a plan, a version or a swap themselves.
+ *
+ * Plans are ordered by start date (then id). The started plan (latest start <= date) owns the
+ * date while the date is inside its weeks. After its last week, a date belongs to the next plan
+ * (as `before_start`) if there is one, else the plan is finished. Before the first plan, the
+ * first plan owns the date. Reads are sequential on purpose
  * (session pooler pipelining hazard); nothing here writes or touches logs.
  */
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { DAY_FOCUS } from "../config/constants.js";
 import {
   exercises,
   plannedItemOptions,
@@ -37,6 +43,7 @@ export interface VersionInfo {
 }
 
 export interface WeekInfo {
+  planId: number;
   versionId: number;
   week: number;
   phase: string;
@@ -97,6 +104,7 @@ export type PlanDay =
   | {
       kind: "rest";
       date: string;
+      planId: number;
       versionId: number;
       week: number;
       phase: string;
@@ -108,6 +116,9 @@ export type PlanDay =
       kind: "day";
       date: string;
       weekday: Weekday;
+      /** The plan's own day title, else DAY_FOCUS. */
+      focus: string;
+      planId: number;
       versionId: number;
       week: number;
       phase: string;
@@ -118,41 +129,37 @@ export type PlanDay =
     };
 
 export interface VersionIndex {
+  /** Every plan's versions, ordered by plan start date, then version. */
   versions: VersionInfo[];
-  /** Highest version with effective_from <= date, else the lowest. Null without a plan. */
+  /**
+   * The version that renders `date`: the started plan's, or the next plan's lowest one in the gap
+   * after a plan. Null without a plan.
+   */
   versionFor(date: string): VersionInfo | null;
+  /** The started plan's version at `date`, gap or not; null before the first plan. */
+  startedVersionFor(date: string): VersionInfo | null;
+  nextPlanAfter(planId: number): { planId: number; startDate: string } | null;
   /** The plan week containing `date` under the version that renders it; null outside the plan. */
   weekOf(date: string): WeekInfo | null;
-  /** Friday of plan week `week`, using the version effective as of `asOf`. */
-  fridayOf(week: number, asOf: string): string;
+  /** Friday of that plan's week, using its version effective as of `asOf`. */
+  fridayOf(planId: number, week: number, asOf: string): string;
+  focusOf(planId: number | null, weekday: Weekday): string;
 }
 
 export async function loadVersionIndex(q: Q): Promise<VersionIndex> {
-  const [plan] = await q.select().from(plans).orderBy(desc(plans.id)).limit(1);
-  const versionRows = plan
-    ? await q
-        .select()
-        .from(planVersions)
-        .where(eq(planVersions.planId, plan.id))
-        .orderBy(asc(planVersions.version))
-    : [];
-  const weekRows =
-    versionRows.length > 0
-      ? await q
-          .select()
-          .from(planWeeks)
-          .where(
-            inArray(
-              planWeeks.planVersionId,
-              versionRows.map((v) => v.id),
-            ),
-          )
-          .orderBy(asc(planWeeks.week))
+  const planRows = await q.select().from(plans).orderBy(asc(plans.startDate), asc(plans.id));
+  const versionRows =
+    planRows.length > 0
+      ? await q.select().from(planVersions).orderBy(asc(planVersions.version))
       : [];
+  const weekRows =
+    versionRows.length > 0 ? await q.select().from(planWeeks).orderBy(asc(planWeeks.week)) : [];
+  const planOfVersion = new Map(versionRows.map((v) => [v.id, v.planId]));
   const weeksByVersion = new Map<number, WeekInfo[]>();
   for (const w of weekRows) {
     const list = weeksByVersion.get(w.planVersionId) ?? [];
     list.push({
+      planId: planOfVersion.get(w.planVersionId) as number,
       versionId: w.planVersionId,
       week: w.week,
       phase: w.phase,
@@ -162,21 +169,47 @@ export async function loadVersionIndex(q: Q): Promise<VersionIndex> {
     });
     weeksByVersion.set(w.planVersionId, list);
   }
-  const versions: VersionInfo[] = plan
-    ? versionRows.map((v) => ({
-        planId: plan.id,
-        versionId: v.id,
-        version: v.version,
-        startDate: plan.startDate,
-        weeks: weeksByVersion.get(v.id)?.length ?? 0,
-        effectiveFrom: v.effectiveFrom,
-      }))
-    : [];
+  const ordered = planRows
+    .map((plan) => ({
+      plan,
+      versions: versionRows
+        .filter((v) => v.planId === plan.id)
+        .map(
+          (v): VersionInfo => ({
+            planId: plan.id,
+            versionId: v.id,
+            version: v.version,
+            startDate: plan.startDate,
+            weeks: weeksByVersion.get(v.id)?.length ?? 0,
+            effectiveFrom: v.effectiveFrom,
+          }),
+        ),
+    }))
+    .filter((p) => p.versions.length > 0);
+  const versions = ordered.flatMap((p) => p.versions);
 
-  const versionFor = (date: string): VersionInfo | null => {
+  /** Highest version of one plan with effective_from <= date, else its lowest. */
+  const effectiveIn = (list: VersionInfo[], date: string): VersionInfo | null => {
     let pick: VersionInfo | null = null;
-    for (const v of versions) if (v.effectiveFrom <= date) pick = v;
-    return pick ?? versions[0] ?? null;
+    for (const v of list) if (v.effectiveFrom <= date) pick = v;
+    return pick ?? list[0] ?? null;
+  };
+  const versionsOf = (planId: number) => ordered.find((p) => p.plan.id === planId)?.versions ?? [];
+
+  const startedVersionFor = (date: string): VersionInfo | null => {
+    const started = ordered.filter((p) => p.plan.startDate <= date).at(-1);
+    return started ? effectiveIn(started.versions, date) : null;
+  };
+  const nextPlanAfter = (planId: number) => {
+    const at = ordered.findIndex((p) => p.plan.id === planId);
+    const next = at < 0 ? undefined : ordered[at + 1];
+    return next ? { planId: next.plan.id, startDate: next.plan.startDate } : null;
+  };
+  const versionFor = (date: string): VersionInfo | null => {
+    const started = startedVersionFor(date);
+    if (!started) return ordered[0]?.versions[0] ?? null;
+    const next = date > lastDateOf(started) ? nextPlanAfter(started.planId) : null;
+    return next ? (versionsOf(next.planId)[0] as VersionInfo) : started;
   };
   const weekOf = (date: string): WeekInfo | null => {
     const v = versionFor(date);
@@ -185,15 +218,15 @@ export async function loadVersionIndex(q: Q): Promise<VersionIndex> {
     if (status.status !== "active") return null;
     return weeksByVersion.get(v.versionId)?.find((w) => w.week === status.week) ?? null;
   };
-  const fridayOf = (week: number, asOf: string): string => {
-    const v = versionFor(asOf);
-    const row = v ? weeksByVersion.get(v.versionId)?.find((w) => w.week === week) : undefined;
-    if (row) return addDays(row.startDate, 4);
-    const start = v?.startDate ?? versions[0]?.startDate;
-    if (!start) throw new Error("No plan found in the database.");
-    return addDays(start, (week - 1) * 7 + 4);
+  const fridayOf = (planId: number, week: number, asOf: string): string => {
+    const v = effectiveIn(versionsOf(planId), asOf);
+    if (!v) throw new Error(`Plan ${planId} not found in the database.`);
+    const row = weeksByVersion.get(v.versionId)?.find((w) => w.week === week);
+    return row ? addDays(row.startDate, 4) : addDays(v.startDate, (week - 1) * 7 + 4);
   };
-  return { versions, versionFor, weekOf, fridayOf };
+  const focusOf = (planId: number | null, weekday: Weekday): string =>
+    ordered.find((p) => p.plan.id === planId)?.plan.dayFocus?.[weekday] ?? DAY_FOCUS[weekday];
+  return { versions, versionFor, startedVersionFor, nextPlanAfter, weekOf, fridayOf, focusOf };
 }
 
 /** The plan version that renders `date` (Rome calendar date, YYYY-MM-DD). */
@@ -201,7 +234,7 @@ export async function versionOn(q: Q, date: string): Promise<VersionInfo | null>
   return (await loadVersionIndex(q)).versionFor(date);
 }
 
-function lastDateOf(version: VersionInfo): string {
+export function lastDateOf(version: VersionInfo): string {
   return addDays(version.startDate, version.weeks * 7 - 1);
 }
 
@@ -325,6 +358,7 @@ export async function planDaysFromIndex(
     if (!week) throw new Error(`Plan week ${status.week} is missing.`);
     const common = {
       date,
+      planId: version.planId,
       versionId: version.versionId,
       week: week.week,
       phase: week.phase,
@@ -439,6 +473,7 @@ export async function planDaysFromIndex(
     out[s.position] = {
       kind: "day",
       weekday: s.weekday,
+      focus: index.focusOf(s.common.planId, s.weekday),
       ...s.common,
       items: composeItems(rowsOf(s), optionsById, overridesById, known, s.isDeload),
     };

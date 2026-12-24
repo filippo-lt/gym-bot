@@ -1,5 +1,8 @@
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri";
 
+/** A plan's own day titles; a missing day uses DAY_FOCUS. */
+export type DayFocus = Partial<Record<Weekday, string>>;
+
 export type ExerciseType =
   | "weighted"
   | "bodyweight_plus"

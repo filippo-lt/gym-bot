@@ -217,8 +217,8 @@ describe("ensureDeloadProposal", () => {
   it("a weekly recovery score above 2 re-arms it", async () => {
     await ensureDeloadProposal(db, W6, "sessions");
     await sql`update proposals set status = 'declined', decided_at = now()`;
-    await sql`insert into weekly_metrics (plan_week, metric, value_num, source)
-      values (6, 'recovery', 4, 'bot')`;
+    await sql`insert into weekly_metrics (plan_id, plan_week, metric, value_num, source)
+      values (1, 6, 'recovery', 4, 'bot')`;
     expect(await ensureDeloadProposal(db, "2026-11-04", "sessions")).not.toBeNull();
   });
 
@@ -476,8 +476,8 @@ describe("/today card", () => {
   });
 
   it("a recovery trigger uses the recovery lead-in", async () => {
-    await sql`insert into weekly_metrics (plan_week, metric, value_num, source) values
-      (4, 'recovery', 2, 'bot'), (5, 'recovery', 1, 'bot')`;
+    await sql`insert into weekly_metrics (plan_id, plan_week, metric, value_num, source) values
+      (1, 4, 'recovery', 2, 'bot'), (1, 5, 'recovery', 1, 'bot')`;
     const [ex] = await sql`select id from exercises where slug = 'squat'`;
     await sql`insert into log_groups (session_date, performed_at, exercise_id, source, bw_kg)
       values ('2026-10-30', '2026-10-30T08:00:00Z', ${ex?.id}, 'text', 70)`;

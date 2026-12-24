@@ -1,6 +1,7 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import type { OpenIssue, ParsedItem, ResolvedPlan } from "../plan-import/types.js";
+import { weekdayOf } from "../domain/calendar.js";
+import type { DayFocus, OpenIssue, ParsedItem, ResolvedPlan } from "../plan-import/types.js";
 import * as schema from "./schema/index.js";
 
 export type Db = PostgresJsDatabase<typeof schema>;
@@ -53,10 +54,36 @@ function lookup(map: Map<string, number>, slug: string, what: string, ctx: strin
   return id;
 }
 
+/** A new plan must start on a Monday, after every other plan and after everything logged. */
+async function checkNewPlan(tx: Pick<Db, "select">, name: string, start: string): Promise<void> {
+  const refuse = (why: string) =>
+    new SeedConflictError(`Cannot seed "${name}" starting ${start}: ${why}.`);
+  if (weekdayOf(start) !== "mon") throw refuse("the start date is not a Monday");
+  const others = await tx
+    .select({ name: schema.plans.name, startDate: schema.plans.startDate })
+    .from(schema.plans);
+  if (others.length === 0) return;
+  const clash = others.find((o) => o.startDate >= start);
+  if (clash) throw refuse(`plan "${clash.name}" starts on ${clash.startDate}, not before it`);
+  const [log] = await tx
+    .select({ date: schema.logGroups.sessionDate })
+    .from(schema.logGroups)
+    .where(gte(schema.logGroups.sessionDate, start))
+    .limit(1);
+  if (log) throw refuse(`there is a log dated ${log.date}`);
+  const [item] = await tx
+    .select({ date: schema.sessionItems.sessionDate })
+    .from(schema.sessionItems)
+    .where(gte(schema.sessionItems.sessionDate, start))
+    .limit(1);
+  if (item) throw refuse(`there is a session item dated ${item.date}`);
+}
+
 export async function seedPlan(
   db: Db,
   resolved: ResolvedPlan,
-  opts: { dryRun?: boolean } = {},
+  /** `dayFocus` is stored when the plan is inserted; it is not part of the plan hash. */
+  opts: { dryRun?: boolean; dayFocus?: DayFocus } = {},
 ): Promise<SeedSummary> {
   const plan = resolved.plan;
   const flagIssues: OpenIssue[] = plan.items.flatMap((i) =>
@@ -167,10 +194,16 @@ export async function seedPlan(
         await tx.select().from(schema.plans).where(eq(schema.plans.name, plan.name))
       )[0];
       if (!planRow) {
+        await checkNewPlan(tx, plan.name, plan.start_date);
         planRow = (
           await tx
             .insert(schema.plans)
-            .values({ name: plan.name, startDate: plan.start_date, weeks: plan.weeks_count })
+            .values({
+              name: plan.name,
+              startDate: plan.start_date,
+              weeks: plan.weeks_count,
+              dayFocus: opts.dayFocus ?? null,
+            })
             .returning()
         )[0];
       }

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { DateTime } from "luxon";
-import { formatFinished } from "../bot/format.js";
+import { formatFinished, formatFinishedWithNext } from "../bot/format.js";
 import { classCard } from "../bot/inputs-flow.js";
 import { morningMessage, renderTodayText } from "../bot/morning.js";
 import { getSession } from "../bot/session.js";
@@ -34,6 +34,13 @@ export const morningJob: Job = {
       const before = await getSession(ctx.db, previousWeekday(date));
       if (before.kind === "finished") return "skipped";
       await ctx.send({ text: formatFinished(), keyboard: [] });
+      return "sent";
+    }
+    if (session.kind === "before_start") {
+      // A plan date on the previous weekday means a plan just ended and the next one is later.
+      const before = await getSession(ctx.db, previousWeekday(date));
+      if (before.kind !== "session" && before.kind !== "rest") return "skipped";
+      await ctx.send({ text: formatFinishedWithNext(session.startDate), keyboard: [] });
       return "sent";
     }
     if (session.kind !== "session") return "skipped";

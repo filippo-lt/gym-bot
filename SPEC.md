@@ -296,7 +296,8 @@ Chat is the main interface; commands are fast shortcuts and a fallback when pars
 
 ## 6. Data model (starting point — refine in plan mode)
 
-- `plans` (id, name, start_date, weeks)
+- `plans` (id, name, start_date, weeks, day_focus jsonb) — several plans can exist, ordered by start date (then id). `day_focus` holds a plan's own day titles; NULL = the first plan's.
+- **Plan lookup rule** (one place in code): a date belongs to the plan with the latest start date <= date, while it is inside that plan's weeks (under the version effective on it). A later plan takes over from its own start date. After a plan's last week and before the next one starts, the date is "before start" of the next plan. After the last plan it is "finished"; before the first, "before start" of the first.
 - `plan_weeks` (plan_version_id, week, phase, is_deload, is_test). "Move the next deload earlier" = **insert** a deload week next week and shift every later week by one (the plan ends a week later; the next scheduled deload is removed if it's now < 3 weeks away). Never reorder weeks — progression order stays intact. New plan version.
 - `plan_versions` (id, plan_id, created_at, **effective_from** date, reason) — past sessions always render with the version effective on their date
 - `exercises` (id, name, aliases[], muscle_group, equipment_id, load_basis, is_main_lift, type: weighted | bodyweight_plus | bodyweight_reps | skill_ladder | timed | distance | skill_practice | hiit | mobility) — **canonical**: plan variants like "Weighted pull-up*", "Weighted pull-up — deload*" map to one exercise; the variant lives on the planned item.
@@ -311,7 +312,7 @@ Chat is the main interface; commands are fast shortcuts and a fallback when pars
 - `hspu_ladder` (step, name, order, default_sets, default_reps_min, default_reps_max, tempo)
 - `log_entries` (id, group_id, set_index, reps, load_kg (non-BW lifts), added_kg, assist_kg, duration_s, distance_m, pad_height, rir, clean, note)
 - `bodyweight_logs` (date, kg)
-- `weekly_metrics` (plan_week, metric, value_num, value_text, unit, source, import_row_key) — weekly check-in values (5.6b) and imported progress
+- `weekly_metrics` (plan_id, plan_week, metric, value_num, value_text, unit, source, import_row_key) — weekly check-in values (5.6b) and imported progress
 - `equipment` (id, name, step_kg, discrete_values[] for stacks/dumbbells, bands jsonb colour → kg) — the only source of rounding steps
 - `inbox` (update_id unique, payload, status: pending|processing|done|failed, claimed_at, claimed_by, attempts, error) · `chat_lease` (chat_id, owner, until) · `job_runs` (job, date, status, claimed_at)
 - `usage_logs` (date, input_tokens, output_tokens, stt_seconds) — cost guard

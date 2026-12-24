@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNotNull, min, ne } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, min, ne, or } from "drizzle-orm";
 import type { HistoryImport, HistoryIssue } from "../history-import/types.js";
 import type { Equipment } from "../plan-import/types.js";
 import { refreshUserState } from "../progression/store.js";
@@ -87,19 +87,44 @@ export async function importHistory(
         .from(schema.planVersions)
         .innerJoin(schema.plans, eq(schema.plans.id, schema.planVersions.planId))
         .where(and(gt(schema.planVersions.version, 1), eq(schema.plans.name, opts.planName)));
+      const dates = [
+        ...result.session_items.map((r) => r.session_date),
+        ...result.log_groups.map((r) => r.session_date),
+        ...result.class_logs.map((r) => r.date),
+        ...(result.bodyweight ? [result.bodyweight.date] : []),
+      ].sort();
+      const firstOnOrAfter = (from: string) => dates.find((d) => d >= from);
       if (later?.firstFrom) {
         const from = later.firstFrom;
-        const dates = [
-          ...result.session_items.map((r) => r.session_date),
-          ...result.log_groups.map((r) => r.session_date),
-          ...result.class_logs.map((r) => r.date),
-          ...(result.bodyweight ? [result.bodyweight.date] : []),
-        ]
-          .filter((d) => d >= from)
-          .sort();
-        if (dates[0] !== undefined)
+        const late = firstOnOrAfter(from);
+        if (late !== undefined)
           throw new Error(
-            `Refusing to import: a row is dated ${dates[0]}, on or after ${from}, when plan version 2 or later takes over. History import only maps to plan version 1.`,
+            `Refusing to import: a row is dated ${late}, on or after ${from}, when plan version 2 or later takes over. History import only maps to plan version 1.`,
+          );
+      }
+
+      const [plan] = await tx
+        .select({ id: schema.plans.id, startDate: schema.plans.startDate })
+        .from(schema.plans)
+        .where(eq(schema.plans.name, opts.planName));
+      if (!plan)
+        throw new Error(
+          `Plan "${opts.planName}" version 1 is not seeded. Run pnpm plan:seed first.`,
+        );
+      const [nextPlan] = await tx
+        .select({ from: min(schema.plans.startDate) })
+        .from(schema.plans)
+        .where(
+          or(
+            gt(schema.plans.startDate, plan.startDate),
+            and(eq(schema.plans.startDate, plan.startDate), gt(schema.plans.id, plan.id)),
+          ),
+        );
+      if (nextPlan?.from) {
+        const late = firstOnOrAfter(nextPlan.from);
+        if (late !== undefined)
+          throw new Error(
+            `Refusing to import: a row is dated ${late}, on or after ${nextPlan.from}, when a later plan starts. History import only maps to "${opts.planName}".`,
           );
       }
 
@@ -158,7 +183,12 @@ export async function importHistory(
         weekly_metrics: (
           await tx
             .delete(schema.weeklyMetrics)
-            .where(eq(schema.weeklyMetrics.source, "import"))
+            .where(
+              and(
+                eq(schema.weeklyMetrics.source, "import"),
+                eq(schema.weeklyMetrics.planId, plan.id),
+              ),
+            )
             .returning({ id: schema.weeklyMetrics.id })
         ).length,
         bodyweight_logs: (
@@ -322,6 +352,7 @@ export async function importHistory(
         const rows = await tx
           .insert(schema.weeklyMetrics)
           .values({
+            planId: plan.id,
             planWeek: m.plan_week,
             metric: m.metric,
             valueNum: m.value_num,
@@ -331,7 +362,11 @@ export async function importHistory(
             importRowKey: m.import_row_key,
           })
           .onConflictDoNothing({
-            target: [schema.weeklyMetrics.planWeek, schema.weeklyMetrics.metric],
+            target: [
+              schema.weeklyMetrics.planId,
+              schema.weeklyMetrics.planWeek,
+              schema.weeklyMetrics.metric,
+            ],
           })
           .returning({ id: schema.weeklyMetrics.id });
         if (rows.length) inserted.weekly_metrics += 1;

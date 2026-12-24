@@ -8,7 +8,7 @@ import { logGroups, weeklyMetrics } from "../db/schema/log.js";
 import { readinessLogs, suggestions } from "../db/schema/progression.js";
 import type { Db } from "../db/seed-plan.js";
 import { trainingDate } from "../domain/calendar.js";
-import { planDayOn } from "../plan/effective.js";
+import { loadVersionIndex, planDayOn } from "../plan/effective.js";
 import type { HiitSpec } from "../plan-import/types.js";
 import { liveHspuStep } from "./hspu.js";
 import { loadExerciseInfos, loadFrozenLevel, RECOVERY_METRIC } from "./load-history.js";
@@ -142,12 +142,17 @@ async function deloadHint(
   const levels: ReadinessLevel[] = [];
   if (prev) levels.push((await loadFrozenLevel(db, prev.d)) ?? "GREEN");
   levels.push(todayLevel);
-  const rec = await db
-    .select({ week: weeklyMetrics.planWeek, value: weeklyMetrics.valueNum })
-    .from(weeklyMetrics)
-    .where(eq(weeklyMetrics.metric, RECOVERY_METRIC))
-    .orderBy(desc(weeklyMetrics.planWeek))
-    .limit(2);
+  const owner = (await loadVersionIndex(db)).versionFor(date);
+  const rec = owner
+    ? await db
+        .select({ week: weeklyMetrics.planWeek, value: weeklyMetrics.valueNum })
+        .from(weeklyMetrics)
+        .where(
+          and(eq(weeklyMetrics.planId, owner.planId), eq(weeklyMetrics.metric, RECOVERY_METRIC)),
+        )
+        .orderBy(desc(weeklyMetrics.planWeek))
+        .limit(2)
+    : [];
   const scores = rec.map((r) => r.value).reverse();
   return earlierDeloadHint(levels, scores);
 }

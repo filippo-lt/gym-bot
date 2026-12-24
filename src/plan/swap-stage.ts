@@ -16,7 +16,7 @@ import { dateForDay, pickExercise } from "../logging/resolve.js";
 import type { ResolvedSwap, SwapExerciseInput } from "../logging/types.js";
 import { addDays } from "../plan-import/build-plan.js";
 import type { Weekday } from "../plan-import/types.js";
-import { loadVersionIndex, type PlanDayItem, planDayFromIndex } from "./effective.js";
+import { lastDateOf, loadVersionIndex, type PlanDayItem, planDayFromIndex } from "./effective.js";
 import { itemDate } from "./swap-transform.js";
 import { loadLatestContent } from "./versions.js";
 
@@ -183,11 +183,9 @@ export async function resolveSwap(
     if (refItems) refDate = named;
   }
   if (!refItems) {
-    const maxDays = Math.max(...index.versions.map((v) => v.weeks), 1) * 7;
-    for (let i = 0; i <= maxDays && !refItems; i++) {
-      const date = addDays(today, i);
-      const day = await planDayFromIndex(db, index, date);
-      if (day.kind === "finished" || day.kind === "no_plan") break;
+    // Up to the end of the last plan: the exercise may only be in a plan that starts after a gap.
+    const lastDay = index.versions.map(lastDateOf).sort().at(-1) ?? today;
+    for (let date = today; date <= lastDay && !refItems; date = addDays(date, 1)) {
       refItems = await holds(date);
       if (refItems) refDate = date;
     }
@@ -195,14 +193,16 @@ export async function resolveSwap(
   if (!refItems || !refDate) return refuse(`${from.name} isn't in the plan from today on.`);
   const referenceWeekday = weekdayOf(refDate) as Weekday;
 
-  // Future sessions of the latest version that would change.
+  // Future sessions that would change: the latest version of the plan that owns the reference date.
   const effectiveFrom = refDate > addDays(today, 1) ? refDate : addDays(today, 1);
-  const latest = await loadLatestContent(db, version.planId);
+  const planId = (index.versionFor(refDate) ?? version).planId;
+  const latest = await loadLatestContent(db, planId);
   const datesByWeekday = new Map<Weekday, Set<string>>();
   for (const it of latest.content.items) {
     if (!it.optionExerciseIds.includes(from.id)) continue;
     const date = itemDate(latest.content, it);
-    if (date < effectiveFrom) continue;
+    // Weeks past the start of a later plan are never rendered.
+    if (date < effectiveFrom || index.versionFor(date)?.planId !== planId) continue;
     const set = datesByWeekday.get(it.weekday) ?? new Set<string>();
     set.add(date);
     datesByWeekday.set(it.weekday, set);

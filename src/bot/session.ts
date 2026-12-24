@@ -1,9 +1,10 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { DateTime } from "luxon";
+import { DAY_FOCUS } from "../config/constants.js";
 import { classLogs, sessionItems } from "../db/schema/log.js";
 import { hspuLadder } from "../db/schema/plan.js";
 import type { Db } from "../db/seed-plan.js";
-import { planDayOn, planDaysBetween } from "../plan/effective.js";
+import { loadVersionIndex, planDayOn, planDaysFromIndex } from "../plan/effective.js";
 import type {
   FallbackPrescription,
   HiitSpec,
@@ -16,14 +17,7 @@ import type {
 export type ItemStatus = "planned" | "done" | "modified" | "skipped";
 export type HeavyGroup = "pull" | "push" | "legs";
 
-/** Day focus lines. Kept equal to `day_focus` in seed/hybrid-strength-plan.json (see unit test). */
-export const DAY_FOCUS: Record<Weekday, string> = {
-  mon: "Pull + hinge",
-  tue: "HSPU + push + squat",
-  wed: "HIIT + mobility",
-  thu: "Calisthenics class",
-  fri: "Full-body strength",
-};
+export { DAY_FOCUS };
 
 export const WEEKDAY_ORDER: Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
 
@@ -162,7 +156,7 @@ export async function getSession(db: Db, date: string): Promise<Session> {
     isDeload: day.isDeload,
     isTest: day.isTest,
     weekday: day.weekday,
-    focus: DAY_FOCUS[day.weekday],
+    focus: day.focus,
     items,
   };
 
@@ -190,7 +184,8 @@ export async function getWeek(db: Db, date: string): Promise<WeekOverview> {
   const dates = WEEKDAY_ORDER.map((_, i) =>
     DateTime.fromISO(monday, { zone: "utc" }).plus({ days: i }).toISODate(),
   ) as string[];
-  const planDays = await planDaysBetween(db, monday, dates[4] as string);
+  const index = await loadVersionIndex(db);
+  const planDays = await planDaysFromIndex(db, index, dates);
 
   // Class exposure never counts as a session item.
   const mainsByDate = new Map<string, number[]>();
@@ -223,7 +218,8 @@ export async function getWeek(db: Db, date: string): Promise<WeekOverview> {
     return {
       date: dayDate,
       weekday,
-      focus: DAY_FOCUS[weekday],
+      // A day outside every plan shows the focus of the plan its date leads to.
+      focus: index.focusOf(index.versionFor(dayDate)?.planId ?? null, weekday),
       total: dayIds.size,
       done: count("done"),
       skipped: count("skipped"),

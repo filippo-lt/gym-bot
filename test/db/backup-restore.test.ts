@@ -77,7 +77,7 @@ beforeAll(async () => {
     values ('2026-10-15', null, '{"moves": [{"n": "row", "w": 20.5}]}'::jsonb, '{pull,legs}', 'bot'),
            ('2026-10-08', 'text', null, '{}', 'bot')`;
   // Trailing zeros must survive: rows go to Postgres without a JS round trip.
-  await sql`insert into weekly_metrics (plan_week, metric, value_num, source) values (1, 'zeros', 55.50, 'bot')`;
+  await sql`insert into weekly_metrics (plan_id, plan_week, metric, value_num, source) values (1, 1, 'zeros', 55.50, 'bot')`;
   await sql`insert into write_ledger (source_key, action_index, result) values ('t:zeros', 0, '{"w": 20.50}'::jsonb)`;
   first = await buildBackup(db, NOW);
 });

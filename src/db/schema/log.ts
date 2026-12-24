@@ -13,7 +13,7 @@ import {
   timestamp,
   unique,
 } from "drizzle-orm/pg-core";
-import { exercises, hspuLadder, plannedItems } from "./plan.js";
+import { exercises, hspuLadder, plannedItems, plans } from "./plan.js";
 import { suggestions } from "./progression.js";
 
 export const SESSION_STATUSES = ["planned", "done", "modified", "skipped"] as const;
@@ -117,6 +117,9 @@ export const weeklyMetrics = pgTable(
   "weekly_metrics",
   {
     id: serial("id").primaryKey(),
+    planId: integer("plan_id")
+      .notNull()
+      .references(() => plans.id),
     planWeek: integer("plan_week").notNull(),
     metric: text("metric").notNull(),
     valueNum: numeric("value_num", { mode: "number" }),
@@ -125,7 +128,7 @@ export const weeklyMetrics = pgTable(
     source: dataSource("source").notNull(),
     importRowKey: text("import_row_key").unique(),
   },
-  (t) => [unique("weekly_metrics_week_metric_unique").on(t.planWeek, t.metric)],
+  (t) => [unique("weekly_metrics_plan_week_metric_unique").on(t.planId, t.planWeek, t.metric)],
 ).enableRLS();
 
 export const bodyweightLogs = pgTable("bodyweight_logs", {

@@ -211,7 +211,7 @@ describe("derived state (SPEC 9)", () => {
   });
 
   it("a weekly check-in max of 6+ opens the gate (dated to that week's Friday)", async () => {
-    await sql`insert into weekly_metrics (plan_week, metric, value_num, source) values (2, 'pullups', 7, 'import')`;
+    await sql`insert into weekly_metrics (plan_id, plan_week, metric, value_num, source) values (1, 2, 'pullups', 7, 'import')`;
     const state = await db.transaction((tx) => refreshUserState(tx));
     expect(state.pullupGateOpen).toBe(true);
     expect(state.pullupGateSince).toBe("2026-10-09");
