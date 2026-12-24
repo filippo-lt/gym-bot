@@ -8,6 +8,10 @@ _Last updated: 19 Oct 2026 (M6–M9 live-tested in Telegram Web on Mon 19 Oct; f
 
 Friday after a heavy class also reduces `vertical_pull` and `front_lever` (new tag) and offers a skip for `vertical_press`; no reduction raises sets, and timed holds are reduced too. A RED day shows the front lever at easy volume and asks for no pull-up max test (test week keeps its text). HSPU advance needs the step's own minimum reps and ignores `easy` sessions; the test row shows the plan's text. No migration.
 
+## Show an exercise: picture and form tips (24 Dec 2026): merged to `dev`, not deployed
+
+`/show dips`, `/show` (today's exercises as buttons) and "show me how to do a face pull" send a picture card with form tips (design: `docs/superpowers/specs/2026-12-24-show-exercise-design.md`). No migration, no new env var. **After the deploy, run `pnpm telegram:setup <url>`** so `/show` appears in the command menu. The new exercises of the list below are only found once `pnpm exercises:seed` has run.
+
 ## Coaching notes in the session (24 Dec 2026): merged to `dev`, not deployed
 
 `/today`, `/session`, `/next` and the morning message show the plan's note under each open exercise (pain rules, stop rules, missed-day rules), and `get_session` returns it as `plan_note`. Before, a note appeared only on a heavy Thursday without advice. A swapped exercise keeps the note, prefixed with the planned exercise's name. No migration.

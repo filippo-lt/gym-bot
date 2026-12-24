@@ -9,6 +9,7 @@
       "!.plan-agent",
       "!import",
       "!drizzle/meta",
+      "!assets/exercises",
       "!.vercel",
       "!seed/*.json",
       "!pnpm-lock.yaml"
