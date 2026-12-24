@@ -1,4 +1,5 @@
 import { DateTime } from "luxon";
+import { CATALOG_BY_SLUG, PLAN_NAME_MAP } from "../plan-import/exercise-catalog.js";
 import type { FallbackPrescription } from "../plan-import/types.js";
 import type { AdviceItem, SessionAdvice } from "../progression/session-advice.js";
 import {
@@ -155,6 +156,31 @@ export function extraLine(extra: SessionItem): string {
   return `+ ${raw.replace(/\bBW\b/g, "bodyweight")}`;
 }
 
+/**
+ * The plan's coaching note as plain text, or null. A note was written for the planned exercise,
+ * so on a swapped item it starts with that exercise's name. A one-off swap says what it replaced
+ * (`swappedFrom`); a swap for the rest of the plan shows as `planName` mapping to none of the options.
+ */
+export function planNote(
+  item: Pick<SessionItem, "note" | "planName" | "options" | "swappedFrom">,
+): string | null {
+  const note = item.note?.replace(/^\s*\*/, "").trim();
+  if (!note) return null;
+  const mapped = PLAN_NAME_MAP[item.planName]?.options;
+  const planned = item.planName.replace(/\*+$/, "");
+  let original: string | null = null;
+  if (item.swappedFrom) {
+    const fromPlanned =
+      !mapped || mapped.some((slug) => CATALOG_BY_SLUG.get(slug)?.name === item.swappedFrom);
+    // Otherwise today's swap replaced an earlier replacement; the note is still the plan's.
+    if (fromPlanned) original = item.swappedFrom;
+    else if (!item.options.every((o) => mapped.includes(o.slug))) original = planned;
+  } else if (mapped && !item.options.some((o) => mapped.includes(o.slug))) {
+    original = planned;
+  }
+  return original ? `${original}: ${note}` : note;
+}
+
 // ---------------------------------------------------------------------------
 // Adjusted session (M5): suggested loads, labels, Friday / readiness changes
 
@@ -301,7 +327,8 @@ function estimate(items: SessionItem[]): string | null {
 
 /**
  * One main item with its "+" extras, ready for /today and /next: the suggested load and notes when there is advice,
- * the plan text otherwise (also its fallback and the heavy-Thursday warning).
+ * the plan text otherwise (also its fallback). While the item is open, the plan's coaching note comes last
+ * (⚠️ instead of 📝 when there is no advice and a heavy Thursday touches the item).
  */
 export function itemBlock(
   item: SessionItem,
@@ -328,9 +355,10 @@ export function itemBlock(
     }
     lines.push(`   ${esc(text)}`);
   }
-  const heavyTags = new Set(heavy.flatMap((g) => HEAVY_TAGS[g]));
-  if (!advice && item.note && item.tags.some((t) => heavyTags.has(t))) {
-    lines.push(`   ⚠️ ${esc(item.note)}`);
+  const note = item.status === "planned" ? planNote(item) : null;
+  if (note) {
+    const warn = !advice && heavyGroupFor(item.tags, heavy, HEAVY_TAGS) != null;
+    lines.push(`   ${warn ? "⚠️" : "📝"} ${esc(note)}`);
   }
   return lines;
 }

@@ -60,7 +60,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "get_session",
     description:
-      "Read-only. Returns the planned session for a day with each item's prescription, the suggested load (a ready-made 'suggestion' text in code-formatted units, with its labels) and what is already logged, plus the next open item and today's readiness level. With no day and no date it is today. Pass day or date only when the user named one (day: today, yesterday, tomorrow, mon..sun; date: YYYY-MM-DD). Never both.",
+      "Read-only. Returns the planned session for a day with each item's prescription, the suggested load (a ready-made 'suggestion' text in code-formatted units, with its labels), what is already logged and the plan's coaching note (plan_note: pain rules, stop rules, missed-day rules), plus the next open item and today's readiness level. With no day and no date it is today. Pass day or date only when the user named one (day: today, yesterday, tomorrow, mon..sun; date: YYYY-MM-DD). Never both.",
     input_schema: inputSchema(getSessionInputSchema),
   },
   {
