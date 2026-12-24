@@ -67,6 +67,10 @@ There is no tool yet that builds an export from the database. The format is in
   max-rep tests, a new exercise).
 - `pass`: nothing to review.
 
+A new skill works as one exercise per position (for example tuck and advanced tuck front lever),
+because the only ladder is HSPU. The bot does not move you to the next position by itself, and the
+checker does not count timed holds as hard sets.
+
 The checker reads the plan with the same code as the real plan import. It does not judge if the
 training is good, and it does not read `rationale.md`. That is your job.
 

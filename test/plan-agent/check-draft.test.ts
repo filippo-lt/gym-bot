@@ -200,7 +200,58 @@ describe("new exercise proposals", () => {
     expect(codes(check(list).errors)).toContain(code);
   });
 
+  it("a skill_ladder one is refused: the only ladder is HSPU", () => {
+    const r = check([variant({ type: "skill_ladder" })]);
+    expect(codes(r.errors)).toContain("proposal_ladder");
+    expect(r.errors.find((e) => e.code === "proposal_ladder")?.detail).toContain("`timed`");
+    expect(codes(r.review)).not.toContain("new_exercise");
+    expect(r.status).toBe("fail");
+  });
+
   it("proposal file that is not JSON", () => {
     expect(codes(checkDraft(draft, seedContext, "{").errors)).toContain("proposal_invalid");
+  });
+});
+
+describe("a new skill, one timed exercise per position", () => {
+  const position = (slug: string, name: string) => ({
+    plan_name: name,
+    reason: "Hand-made test proposal.",
+    tags: ["skill_strength"],
+    exercise: {
+      slug,
+      name,
+      aliases: [],
+      muscle_group: "back",
+      type: "timed",
+      load_basis: null,
+      equipment_slug: "pullup",
+      is_main_lift: false,
+    },
+  });
+  const tuck = position("front_lever_tuck", "Tuck front lever");
+  const advanced = position("front_lever_advanced_tuck", "Advanced tuck front lever");
+  const proposals = JSON.stringify([tuck, advanced]);
+  const use = (d: Draft, week: number, exercise: string, prescription: string) =>
+    Object.assign(row(d, week, "Monday", "Lat pulldown"), { exercise, prescription });
+  const draft = (first: string) =>
+    handMadeDraft((d) => {
+      use(d, 1, tuck.plan_name, first);
+      use(d, 5, advanced.plan_name, "4 × 8–12s");
+    });
+
+  it("two positions in different weeks need review, with no errors", () => {
+    const r = checkDraft(draft("4 × 8–12s"), seedContext, proposals);
+    expect(r.errors).toEqual([]);
+    expect(r.status).toBe("needs_review");
+    expect(r.review.filter((f) => f.code === "new_exercise").map((f) => f.ref)).toEqual([
+      "front_lever_tuck",
+      "front_lever_advanced_tuck",
+    ]);
+  });
+
+  it("the position name in the prescription is unparsed text", () => {
+    const r = checkDraft(draft("Tuck front lever 4 × 8–12s"), seedContext, proposals);
+    expect(codes(r.errors)).toContain("unparsed_text");
   });
 });

@@ -146,7 +146,8 @@ export function sampleExport(): TrainingExport {
     as_of: "2026-12-20",
     goals: {
       primary: "10 clean pull-ups and weighted pull-ups with +15 kg",
-      secondary: "A full wall handstand push-up; keep squat and press strength going up",
+      secondary:
+        "A full wall handstand push-up; first front lever holds from zero; keep squat and press strength going up",
       notes: "Fictional lifter. Bench press has not moved for weeks. Sessions must stay short.",
     },
     constraints: {

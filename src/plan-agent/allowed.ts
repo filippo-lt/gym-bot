@@ -122,5 +122,12 @@ export function allowedValues(ladder: HspuStep[]) {
     hspu_step_prefixes: HSPU_PREFIXES,
     hspu_current_step_prefixes: HSPU_STATE_PREFIXES,
     prescription_grammar: GRAMMAR,
+    new_skill_exercises: {
+      forbidden_type: "skill_ladder",
+      one_exercise_per: "position",
+      types: { holds: "timed", reps: "bodyweight_reps" },
+      prescription: "only sets × seconds or sets × reps, never the position name",
+      examples: ["4 × 8–12s", "3 × 3–5"],
+    },
   };
 }

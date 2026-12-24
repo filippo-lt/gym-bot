@@ -34,6 +34,10 @@ Write to ${OUTPUT_DIR}:
 - new-exercises.json: only if an exercise you truly need is not in allowed.json. An array of
   {plan_name, reason, tags, exercise: {slug, name, aliases, muscle_group, type, load_basis,
   equipment_slug, is_main_lift}}.
+  The only skill ladder is HSPU, so never use type skill_ladder. For a new skill with several
+  positions, propose each position as its own exercise: type timed for holds, bodyweight_reps for
+  reps. Its prescription holds only sets × seconds (e.g. "4 × 8–12s") or sets × reps, never the
+  position name: the position is the exercise.
 
 Put no kg loads anywhere in the plan: the bot computes loads later.`;
 

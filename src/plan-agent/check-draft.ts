@@ -158,6 +158,14 @@ function readProposals(
     const { slug, equipment_slug } = p.exercise;
     if (CATALOG_BY_SLUG.has(slug) || Object.hasOwn(PLAN_NAME_MAP, p.plan_name)) {
       fail("proposal_in_catalog", p.plan_name, `"${slug}" or its plan name is already known`);
+    } else if (p.exercise.type === "skill_ladder") {
+      // parsePrescription reads every skill_ladder row as HSPU.
+      fail(
+        "proposal_ladder",
+        p.plan_name,
+        "the only ladder is HSPU: propose each position as its own `timed` exercise " +
+          "(or `bodyweight_reps` for reps)",
+      );
     } else if (equipment_slug && !ctx.equipment.some((e) => e.slug === equipment_slug)) {
       fail("proposal_unknown_equipment", p.plan_name, `unknown equipment "${equipment_slug}"`);
     } else if (slugs.has(slug) || out.has(p.plan_name)) {
