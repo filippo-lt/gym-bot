@@ -1,5 +1,6 @@
 /** What a plan file may contain, as JSON for the agent. Built from the importer's own tables. */
 import { CATALOG_BY_SLUG, OR_PLAN_NAMES, PLAN_NAME_MAP } from "../plan-import/exercise-catalog.js";
+import { FRONT_LEVER_STEPS, SKILL_GATE_SESSIONS } from "../plan-import/exercise-library.js";
 import type { HspuStep, Priority } from "../plan-import/types.js";
 import { DAY_KEYS, DELOAD_PHASE, TEST_PHASE } from "./check-draft.js";
 
@@ -40,6 +41,10 @@ export const GRAMMAR: { form: string; examples: [plan_name: string, prescription
       ["Hanging leg raise / knee raise", "2–3 × 8–12"],
       ["Lateral raise", "Optional 1 × 12–15"],
     ],
+  },
+  {
+    form: "timed holds: sets × seconds, never the position name",
+    examples: [["Tuck front lever", "4 × 8–12s"]],
   },
   {
     form: "per leg or side: sets × reps/leg",
@@ -90,24 +95,54 @@ export const GRAMMAR: { form: string; examples: [plan_name: string, prescription
   },
 ];
 
+/** Short rows keep the file small: the agent pays for reading it. */
+const EXERCISE_FIELDS = ["plan_name", "slug", "type", "tags", "equipment"] as const;
+
+function planNames() {
+  const exercises: Record<string, unknown[][]> = {};
+  const plan_names: object[] = [];
+  const mainLifts = new Set<string>();
+  for (const [plan_name, entry] of Object.entries(PLAN_NAME_MAP)) {
+    const options = entry.options.flatMap((slug) => CATALOG_BY_SLUG.get(slug) ?? []);
+    for (const c of options) if (c.is_main_lift) mainLifts.add(c.slug);
+    const [only] = options;
+    const or_item = OR_PLAN_NAMES.has(plan_name);
+    const ownName = options.length === 1 && only?.name === plan_name;
+    if (only && ownName && !or_item && entry.variant_label === null) {
+      const short: unknown[] = [plan_name, only.slug, only.type, entry.tags];
+      if (only.equipment_slug) short.push(only.equipment_slug);
+      const rows = exercises[only.muscle_group] ?? [];
+      exercises[only.muscle_group] = [...rows, short];
+      continue;
+    }
+    // Default values are left out.
+    plan_names.push({
+      plan_name,
+      or_item: or_item || undefined,
+      variant: entry.variant_label ?? undefined,
+      tags: entry.tags,
+      options: options.map((c) => ({
+        slug: c.slug,
+        type: c.type,
+        muscle_group: c.muscle_group,
+        equipment: c.equipment_slug ?? undefined,
+      })),
+    });
+  }
+  return { exercise_fields: EXERCISE_FIELDS, exercises, plan_names, main_lifts: [...mainLifts] };
+}
+
 export function allowedValues(ladder: HspuStep[]) {
   return {
-    plan_names: Object.entries(PLAN_NAME_MAP).map(([plan_name, entry]) => ({
-      plan_name,
-      or_item: OR_PLAN_NAMES.has(plan_name),
-      variant: entry.variant_label,
-      tags: entry.tags,
-      options: entry.options.map((slug) => {
-        const c = CATALOG_BY_SLUG.get(slug);
-        return {
-          slug,
-          type: c?.type,
-          muscle_group: c?.muscle_group,
-          equipment: c?.equipment_slug,
-          main_lift: c?.is_main_lift,
-        };
-      }),
-    })),
+    ...planNames(),
+    skill_steps: {
+      gate_sessions: SKILL_GATE_SESSIONS,
+      front_lever: FRONT_LEVER_STEPS.map(({ slug, gate_s }) => ({
+        plan_name: CATALOG_BY_SLUG.get(slug)?.name,
+        slug,
+        gate_s,
+      })),
+    },
     priorities: PRIORITIES,
     phases: {
       deload: DELOAD_PHASE,
@@ -122,20 +157,5 @@ export function allowedValues(ladder: HspuStep[]) {
     hspu_step_prefixes: HSPU_PREFIXES,
     hspu_current_step_prefixes: HSPU_STATE_PREFIXES,
     prescription_grammar: GRAMMAR,
-    new_skill_exercises: {
-      forbidden_type: "skill_ladder",
-      one_exercise_per: "position",
-      types: { holds: "timed", reps: "bodyweight_reps" },
-      prescription: "only sets × seconds or sets × reps, never the position name",
-      examples: ["4 × 8–12s", "3 × 3–5"],
-      readiness:
-        "propose only positions the lifter can train from week 1 and progress seconds or reps " +
-        "within them; never schedule a harder position by week number",
-      next_step: {
-        position: "the next harder position",
-        when: 'a measurable gate, e.g. "all sets at 12s clean in 2 sessions in a row"',
-        also: "say both in the note of the position's rows",
-      },
-    },
   };
 }

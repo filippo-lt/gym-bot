@@ -33,7 +33,7 @@ type Week = { days: Record<string, Row[]> } & Record<string, unknown>;
  * Week 1 stays as it is, as the format example. In later weeks a row is one array in the order of
  * `row_fields`, so the keys are not repeated hundreds of times.
  */
-function compactPlan(plan: Row): string {
+export function compactPlan(plan: Row): string {
   const { weeks, ...head } = plan as { weeks: Week[] } & Row;
   const rows = weeks.flatMap((w) => Object.values(w.days).flat());
   const fields = [...new Set(rows.flatMap((r) => Object.keys(r)))];
@@ -73,7 +73,8 @@ export async function prepareFiles(input: {
     { name: "export.json", content: json(noNulls) },
     { name: "summary.json", content: json(summarize(data, hspuLadder)) },
     { name: "previous-plan.json", content: compactPlan(previous) },
-    { name: "allowed.json", content: json(allowedValues(hspuLadder)) },
+    // One level deeper, so each exercise is on its own line.
+    { name: "allowed.json", content: `${lines(allowedValues(hspuLadder), 3)}\n` },
     { name: "context.json", content: json(context) },
     { name: "check.mjs", content: await bundleChecker() },
   ];

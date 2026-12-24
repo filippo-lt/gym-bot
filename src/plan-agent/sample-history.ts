@@ -147,7 +147,7 @@ export function sampleExport(): TrainingExport {
     goals: {
       primary: "10 clean pull-ups and weighted pull-ups with +15 kg",
       secondary:
-        "A full wall handstand push-up; first front lever holds from zero; keep squat and press strength going up",
+        "A full wall handstand push-up; longer front lever holds (tuck today); keep squat and press strength going up",
       notes: "Fictional lifter. Bench press has not moved for weeks. Sessions must stay short.",
     },
     constraints: {
@@ -158,6 +158,7 @@ export function sampleExport(): TrainingExport {
       thursday_class: true,
       max_weeks_between_deloads: 4,
       avoid_exercises: [],
+      current_positions: ["front_lever_tuck"],
       week_template: {
         Monday: { focus: "Pull and hinge", must_have: ["vertical_pull", "hinge"] },
         Tuesday: { focus: "Vertical press and squat", must_have: ["vertical_press", "squat"] },

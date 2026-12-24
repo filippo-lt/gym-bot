@@ -78,6 +78,19 @@ export const GUIDES: Readonly<Record<string, ExerciseGuide>> = {
     ],
     "Bending the elbows. If they bend, stop the set: the hold is over.",
   ),
+  front_lever_tuck_band: hold(
+    "own-front-lever-tuck-band",
+    "Lats, core",
+    LEVER_JOINTS,
+    [
+      "Loop the band over the bar and under your hips or feet",
+      "Arms fully straight, push the bar toward your hips",
+      "Back flat, hips as high as the shoulders",
+      "The band is strong enough that the shape stays easy",
+      "End the set when the hips drop",
+    ],
+    "A band so weak that the shape breaks.",
+  ),
   front_lever_advanced_tuck: hold(
     "own-front-lever-advanced-tuck",
     "Lats, core",

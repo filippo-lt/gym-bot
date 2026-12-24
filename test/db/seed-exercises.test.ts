@@ -190,6 +190,7 @@ describe("alternatives over the exercise list", () => {
       "front_lever_raise_tuck",
       "front_lever_row_tuck",
       "front_lever_straddle",
+      "front_lever_tuck_band",
       "pull_up",
     ]);
   }

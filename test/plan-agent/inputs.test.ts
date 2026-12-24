@@ -3,17 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  allowedValues,
-  GRAMMAR,
-  HSPU_PREFIXES,
-  HSPU_STATE_PREFIXES,
-} from "../../src/plan-agent/allowed.js";
+import { GRAMMAR, HSPU_PREFIXES, HSPU_STATE_PREFIXES } from "../../src/plan-agent/allowed.js";
 import { bundleChecker } from "../../src/plan-agent/bundle.js";
 import { isBlockingFlag } from "../../src/plan-agent/check-draft.js";
 import {
   ConstraintsSchema,
-  GoalsFileSchema,
+  goalsFileSchema,
   trainingExportSchema,
   withGoals,
 } from "../../src/plan-agent/export-schema.js";
@@ -104,6 +99,28 @@ describe("constraints", () => {
     expect(ConstraintsSchema.safeParse(old).success).toBe(true);
   });
 
+  it("current_positions takes front lever positions only", () => {
+    expect(ok({ current_positions: ["front_lever_full"] })).toBe(true);
+    expect(ok({ current_positions: ["front_lever_raise_tuck"] })).toBe(false);
+    expect(ok({ current_positions: ["pull_up"] })).toBe(false);
+    expect(ok({ current_positions: [] })).toBe(false);
+  });
+
+  it("current_maxes: reps or seconds, a step for hspu only, no duplicates", () => {
+    const maxes = (...current_maxes: object[]) => ok({ current_maxes });
+    const hspu = { exercise: "hspu", step: "pike_push_up", reps: 7 };
+    expect(maxes({ exercise: "dip", reps: 8 }, hspu, { ...hspu, step: "full_wall_hspu" })).toBe(
+      true,
+    );
+    expect(maxes({ exercise: "dip" })).toBe(false);
+    expect(maxes({ exercise: "dip", reps: 8, seconds: 8 })).toBe(false);
+    expect(maxes({ exercise: "dip", reps: 0 })).toBe(false);
+    expect(maxes({ exercise: "nope", reps: 8 })).toBe(false);
+    expect(maxes({ exercise: "hspu", reps: 8 })).toBe(false);
+    expect(maxes({ exercise: "dip", step: "pike_push_up", reps: 8 })).toBe(false);
+    expect(maxes(hspu, hspu)).toBe(false);
+  });
+
   it("rejects a minimum over the maximum, and unknown days or tags", () => {
     expect(ok({ min_session_min: c.max_session_min })).toBe(true);
     expect(ok({ min_session_min: c.max_session_min + 1 })).toBe(false);
@@ -121,9 +138,20 @@ describe("goals file", () => {
   };
 
   it("replaces goals and constraints only", () => {
-    const out = withGoals(data, GoalsFileSchema.parse(file));
+    const out = withGoals(data, goalsFileSchema(hspuLadder).parse(file));
     expect(out).toEqual({ ...data, goals: file.goals, constraints: file.constraints });
-    expect(GoalsFileSchema.safeParse({ ...file, sessions: [] }).success).toBe(false);
+    expect(goalsFileSchema(hspuLadder).safeParse({ ...file, sessions: [] }).success).toBe(false);
+  });
+
+  it("takes feedback, and checks HSPU steps against the ladder", () => {
+    const parse = (change: object) => goalsFileSchema(hspuLadder).safeParse({ ...file, ...change });
+    const entry = { date: "2026-03-01", source: "lifter", text: "x".repeat(500) };
+    const goals = (feedback: object) => ({ goals: { ...file.goals, feedback: [feedback] } });
+    expect(parse(goals(entry)).data?.goals.feedback).toEqual([entry]);
+    expect(parse(goals({ ...entry, text: "x".repeat(501) })).success).toBe(false);
+    expect(parse(goals({ ...entry, source: "bot" })).success).toBe(false);
+    const current_maxes = [{ exercise: "hspu", step: "nope", reps: 3 }];
+    expect(parse({ constraints: { ...file.constraints, current_maxes } }).success).toBe(false);
   });
 
   it.each([
@@ -190,10 +218,42 @@ describe("summary", () => {
 });
 
 describe("allowed values", () => {
-  it("lists every plan name", () => {
-    const a = allowedValues(hspuLadder);
-    expect(a.plan_names.map((p) => p.plan_name)).toEqual(Object.keys(PLAN_NAME_MAP));
-  });
+  it("keeps every plan name once, with its values, in the prepared file", async () => {
+    const data = sampleExport();
+    const { files } = await prepareFiles({ data, equipment, hspuLadder, previousPlan: seedRaw });
+    const a = JSON.parse(files.find((f) => f.name === "allowed.json")?.content ?? "");
+    type Option = { slug: string; type: string; muscle_group: string; equipment?: string };
+    type Name = { plan_name: string; tags: string[]; options: Option[] };
+    const short = Object.entries(a.exercises as Record<string, unknown[][]>).flatMap(
+      ([muscle_group, rows]) =>
+        rows.map((values): Name => {
+          const r = Object.fromEntries(
+            (a.exercise_fields as string[]).map((f, i) => [f, values[i]]),
+          ) as unknown as Option & Name;
+          const { plan_name, tags, ...option } = r;
+          return { plan_name, tags, options: [{ ...option, muscle_group }] };
+        }),
+    );
+    const all: Name[] = [...short, ...a.plan_names];
+    expect(all.map((p) => p.plan_name).sort()).toEqual(Object.keys(PLAN_NAME_MAP).sort());
+    for (const { plan_name, tags, options } of all) {
+      const entry = PLAN_NAME_MAP[plan_name];
+      expect(tags, plan_name).toEqual(entry?.tags);
+      const read = options.map((o) => [o.slug, o.type, o.muscle_group, o.equipment ?? null]);
+      const want = (entry?.options ?? []).map((slug) => {
+        const c = CATALOG_BY_SLUG.get(slug);
+        return [slug, c?.type, c?.muscle_group, c?.equipment_slug];
+      });
+      expect(read, plan_name).toEqual(want);
+    }
+    expect(a.main_lifts).toContain("front_squat");
+    expect(a.skill_steps.gate_sessions).toBe(2);
+    expect(a.skill_steps.front_lever[0]).toEqual({
+      plan_name: "Tuck front lever",
+      slug: "front_lever_tuck",
+      gate_s: 15,
+    });
+  }, 30_000);
 
   it("every grammar example parses without a blocking flag", () => {
     for (const [name, prescription] of GRAMMAR.flatMap((g) => g.examples)) {

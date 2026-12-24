@@ -122,6 +122,15 @@ interface Hang {
   near: LegPose;
   far?: LegPose;
   head?: number;
+  /** A loop band from the bar, under the hips. */
+  band?: boolean;
+}
+
+/** One strand on the near side: around the bar, down and under the hips. In colour, to stand out. */
+function bandStrand(bar: P, hip: P): string {
+  const top: P = [hip[0], bar[1] - ((hip[0] - bar[0]) * 20) / 95];
+  const d = `M${f(top[0])} ${f(top[1] - 7)}L${f(hip[0])} ${f(hip[1] + 26)}`;
+  return `<path d="${d}" fill="none" stroke="#f2b84b" stroke-width="11" stroke-linecap="round"/>`;
 }
 
 function hang(o: Hang): string {
@@ -136,7 +145,8 @@ function hang(o: Hang): string {
       leg(add(hip, 6, -4), ...far) +
       trunk(o.shoulder, hip, o.head ?? o.torso + 180) +
       leg(hip, ...o.near) +
-      arm(o.shoulder, nearHand, 1),
+      arm(o.shoulder, nearHand, 1) +
+      (o.band ? bandStrand(add(nearHand, 17, -3.5), hip) : ""),
   );
 }
 
@@ -219,6 +229,13 @@ function planche(down: boolean): string {
 
 export const FIGURES: Record<string, string> = {
   "own-front-lever-tuck": lever(TUCK, undefined, 60),
+  "own-front-lever-tuck-band": hang({
+    shoulder: [164, 300],
+    arms: 66,
+    torso: 0,
+    near: TUCK,
+    band: true,
+  }),
   "own-front-lever-advanced-tuck": lever([84, -6, -6], undefined, 40),
   "own-front-lever-one-leg": lever([0, 0, -4], TUCK),
   "own-front-lever-straddle": lever([-20, -20, -24], [20, 20, 16]),
