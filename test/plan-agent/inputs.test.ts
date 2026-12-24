@@ -3,12 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  allowedValues,
-  GRAMMAR,
-  HSPU_PREFIXES,
-  HSPU_STATE_PREFIXES,
-} from "../../src/plan-agent/allowed.js";
+import { GRAMMAR, HSPU_PREFIXES, HSPU_STATE_PREFIXES } from "../../src/plan-agent/allowed.js";
 import { bundleChecker } from "../../src/plan-agent/bundle.js";
 import { isBlockingFlag } from "../../src/plan-agent/check-draft.js";
 import {
@@ -104,6 +99,13 @@ describe("constraints", () => {
     expect(ConstraintsSchema.safeParse(old).success).toBe(true);
   });
 
+  it("current_positions takes front lever positions only", () => {
+    expect(ok({ current_positions: ["front_lever_full"] })).toBe(true);
+    expect(ok({ current_positions: ["front_lever_raise_tuck"] })).toBe(false);
+    expect(ok({ current_positions: ["pull_up"] })).toBe(false);
+    expect(ok({ current_positions: [] })).toBe(false);
+  });
+
   it("rejects a minimum over the maximum, and unknown days or tags", () => {
     expect(ok({ min_session_min: c.max_session_min })).toBe(true);
     expect(ok({ min_session_min: c.max_session_min + 1 })).toBe(false);
@@ -190,10 +192,42 @@ describe("summary", () => {
 });
 
 describe("allowed values", () => {
-  it("lists every plan name", () => {
-    const a = allowedValues(hspuLadder);
-    expect(a.plan_names.map((p) => p.plan_name)).toEqual(Object.keys(PLAN_NAME_MAP));
-  });
+  it("keeps every plan name once, with its values, in the prepared file", async () => {
+    const data = sampleExport();
+    const { files } = await prepareFiles({ data, equipment, hspuLadder, previousPlan: seedRaw });
+    const a = JSON.parse(files.find((f) => f.name === "allowed.json")?.content ?? "");
+    type Option = { slug: string; type: string; muscle_group: string; equipment?: string };
+    type Name = { plan_name: string; tags: string[]; options: Option[] };
+    const short = Object.entries(a.exercises as Record<string, unknown[][]>).flatMap(
+      ([muscle_group, rows]) =>
+        rows.map((values): Name => {
+          const r = Object.fromEntries(
+            (a.exercise_fields as string[]).map((f, i) => [f, values[i]]),
+          ) as unknown as Option & Name;
+          const { plan_name, tags, ...option } = r;
+          return { plan_name, tags, options: [{ ...option, muscle_group }] };
+        }),
+    );
+    const all: Name[] = [...short, ...a.plan_names];
+    expect(all.map((p) => p.plan_name).sort()).toEqual(Object.keys(PLAN_NAME_MAP).sort());
+    for (const { plan_name, tags, options } of all) {
+      const entry = PLAN_NAME_MAP[plan_name];
+      expect(tags, plan_name).toEqual(entry?.tags);
+      const read = options.map((o) => [o.slug, o.type, o.muscle_group, o.equipment ?? null]);
+      const want = (entry?.options ?? []).map((slug) => {
+        const c = CATALOG_BY_SLUG.get(slug);
+        return [slug, c?.type, c?.muscle_group, c?.equipment_slug];
+      });
+      expect(read, plan_name).toEqual(want);
+    }
+    expect(a.main_lifts).toContain("front_squat");
+    expect(a.skill_steps.gate_sessions).toBe(2);
+    expect(a.skill_steps.front_lever[0]).toEqual({
+      plan_name: "Tuck front lever",
+      slug: "front_lever_tuck",
+      gate_s: 15,
+    });
+  }, 30_000);
 
   it("every grammar example parses without a blocking flag", () => {
     for (const [name, prescription] of GRAMMAR.flatMap((g) => g.examples)) {

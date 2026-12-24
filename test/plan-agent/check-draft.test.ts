@@ -197,6 +197,8 @@ describe("new exercise proposals", () => {
     ["proposal_invalid", [variant({ equipment_slug: null })]],
     ["proposal_in_catalog", [variant({ slug: "squat" })]],
     ["proposal_in_catalog", [variant({}, { plan_name: "Lat pulldown" })]],
+    ["proposal_in_catalog", [variant({}, { plan_name: "Adv tuck front  lever" })]],
+    ["proposal_in_catalog", [variant({ slug: "full_front_lever" })]],
     ["proposal_unknown_equipment", [variant({ equipment_slug: "moon_rock" })]],
     ["proposal_duplicate", [proposal, proposal]],
     ["proposal_unused", [proposal, variant({ slug: "other" }, { plan_name: "Other" })]],
@@ -304,6 +306,69 @@ describe("a new skill, one timed exercise per position", () => {
     // 11 weeks that are not Test, less week 1.
     expect(weeks).toHaveLength(10);
     expect(weeks).not.toContain("week 1 fri");
+  });
+});
+
+describe("front lever positions", () => {
+  const tuck = "Tuck front lever";
+  const advanced = "Advanced tuck front lever";
+  const draft = (uses: [week: number, exercise: string][]) =>
+    handMadeDraft((d) => {
+      for (const [week, exercise] of uses) {
+        Object.assign(row(d, week, "Monday", "Lat pulldown"), {
+          exercise,
+          prescription: "4 × 8–12s",
+        });
+      }
+    });
+  const now = (...current_positions: string[]) => withConstraints({ current_positions });
+  const found = (raw: string, ctx = seedContext) =>
+    checkDraft(raw, ctx).errors.map((f) => [f.code, f.ref]);
+
+  it("position_too_hard: one error per position above the hardest current one", () => {
+    const raw = draft([
+      [1, advanced],
+      [5, advanced],
+      [6, "Straddle front lever"],
+    ]);
+    const r = checkDraft(raw, now("front_lever_tuck"));
+    expect(r.errors.map((f) => [f.code, f.ref])).toEqual([
+      ["position_too_hard", advanced],
+      ["position_too_hard", "Straddle front lever"],
+    ]);
+    expect(r.errors[0]?.detail).toContain(`allowed: ${tuck} or easier`);
+    expect(r.errors[0]?.detail).toContain(`Move to ${advanced} only after all sets at 15s`);
+    expect(r.errors[0]?.detail).toContain("2 sessions in a row");
+  });
+
+  it.each([4, 11])("position_too_hard in week %i (deload, late)", (week) => {
+    expect(found(draft([[week, advanced]]), now("front_lever_tuck"))).toEqual([
+      ["position_too_hard", advanced],
+    ]);
+  });
+
+  it("at or below the current position is fine, from any week", () => {
+    const ctx = now("front_lever_advanced_tuck", "front_lever_tuck");
+    const raw = draft([
+      [3, tuck],
+      [5, advanced],
+    ]);
+    expect(found(raw, ctx)).toEqual([]);
+  });
+
+  it("position_by_date without current_positions", () => {
+    const raw = draft([
+      [1, tuck],
+      [5, advanced],
+    ]);
+    expect(found(raw)).toEqual([["position_by_date", advanced]]);
+    expect(found(draft([[1, advanced]]))).toEqual([]);
+  });
+
+  it("front lever strength work is not a position", () => {
+    const raw = draft([[5, "Tuck front lever raise"]]).replaceAll("4 × 8–12s", "3 × 5");
+    expect(found(raw, now("front_lever_tuck"))).toEqual([]);
+    expect(found(raw)).toEqual([]);
   });
 });
 

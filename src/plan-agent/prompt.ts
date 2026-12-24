@@ -17,7 +17,9 @@ Files in ${INPUT_DIR} (read-only; if the folder is not there, look under /mnt/se
 - summary.json: numbers computed from the history. Use these; do not compute your own.
 - previous-plan.json: the last block. Week 1 shows the format your plan must have. In later
   weeks each row is an array in the order of row_fields (to save space; do not write rows so).
-- allowed.json: the only exercise names, values and prescription forms you may use
+- allowed.json: the only exercise names, values and prescription forms you may use.
+  Format: exercises holds, per muscle group, rows in the order of exercise_fields (plan_name is
+  the exercise name), plan_names the other names; a left-out value is none; see also main_lifts.
 - context.json: the input of the checker. Do not open it: its constraints are in export.json.
 - check.mjs: the checker. Run it, but never open, edit or replace it.
 
@@ -33,11 +35,19 @@ Constraints in export.json that may be there:
 - min_session_min: aim for at least this many minutes on each training day (not the class day,
   not the Test week).
 
-Skills depend on readiness, not on the date: the app does not move the lifter to a harder position.
-Propose only positions the lifter can train from week 1, and progress seconds or reps within each.
-Put the next position and a measurable gate (e.g. "all sets at 12s clean in 2 sessions in a row")
-in next_step and in the note of its rows. Never schedule a harder position by week number. For
-HSPU, name only a step the lifter can do today; for harder work use a current-step phrase.
+The list of exercises is long on purpose: change exercises only for a reason, and keep main lifts
+measurable against the history.
+
+Skills depend on readiness, not on the date: the app does not move the lifter to a harder position,
+the lifter decides. Never schedule a harder position by week number.
+- Front lever and yoga are in allowed.json: use those names, do not propose them. Use only a front
+  lever position at or below constraints.current_positions (without it, only ones you use from
+  week 1) and progress its seconds. In the note of its rows put the gate and the next position,
+  from skill_steps in allowed.json (easiest first, gate_s in seconds), e.g. "Next: ... after all
+  sets at 15s in good form in 2 sessions in a row".
+- A proposed skill: only positions the lifter can train from week 1, progressing seconds or reps.
+  Put the next position and a measurable gate in next_step and in the note of its rows.
+- HSPU: name only a step the lifter can do today; for harder work use a current-step phrase.
 
 Steps:
 1. Read the files (all but context.json and check.mjs).
@@ -80,8 +90,8 @@ export const RUBRIC = `# Training plan draft
 - Volume and intensity progress across training weeks and drop in Deload weeks.
 - The plan respects constraints in export.json, including avoided exercises and session length.
 - If constraints has week_template, each day follows its focus.
-- No harder skill position is scheduled by week number. A new skill position has its next position
-  and a measurable gate in next_step and in the note of its rows.
+- Skill positions are ones the lifter can do today, never harder ones by week number, and their
+  row notes give the next position and a measurable gate (proposed ones also in next_step).
 
 ## Rationale
 - ${OUTPUT_DIR}/rationale.md exists and is under 500 words.

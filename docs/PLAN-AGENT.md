@@ -45,12 +45,14 @@ delete them in the Console, delete this file too.
 ## Inputs
 
 The export holds the goals, the constraints and the logged history. The format is in
-`src/plan-agent/export-schema.ts`. Two constraints are optional:
+`src/plan-agent/export-schema.ts`. Three constraints are optional:
 
 - `min_session_min`: the shortest session you want, at most `max_session_min`. It is only guidance
   for the agent. The checker does not enforce it.
 - `week_template`: per day (Monday to Friday, each optional) a `focus` text, `must_have` tags and
   optionally `only` tags. The tags are the ones of the plan names in `allowed.json`.
+- `current_positions`: the front lever positions you can do today, as catalog slugs (for example
+  `["front_lever_tuck"]`). The hardest one counts.
 
 `--goals f` takes a JSON file `{ "synthetic": …, "goals": …, "constraints": … }`, with the same
 parts as in the export. It replaces the goals and constraints of the export. The data counts as
@@ -94,11 +96,14 @@ in the order of `row_fields`.
 
 ## Readiness, not dates
 
-The bot does not move you to a harder skill position. So the agent may only propose positions you
-can train from week 1. It progresses seconds or reps within each, and writes the next position and
-a measurable gate in the proposal's `next_step` and in the row notes. You decide when you pass the
-gate. For HSPU it names only a step you can do today, and uses a "current step" phrase for harder
-work.
+The bot does not move you to a harder skill position. You decide when you pass a gate.
+
+- Front lever positions are catalog exercises. The agent may use a position at or below
+  `current_positions` (without it, only ones used from week 1), progresses its seconds, and writes
+  the gate and the next position in the row notes.
+- For a new skill it may only propose positions you can train from week 1, with the next position
+  and a measurable gate in the proposal's `next_step` and in the row notes.
+- For HSPU it names only a step you can do today, and uses a "current step" phrase for harder work.
 
 ## Cost
 
@@ -133,10 +138,12 @@ Checks on top of the plan import:
 | `day_focus_other` | error | A day with `only` has a row with none of those tags, also in Test weeks. |
 | `hspu_step_back` | error | In a training week, a named HSPU step is below one of an earlier week. "Current step" rows are not compared. |
 | `proposal_next_step` | error | A new skill position has no `next_step`. |
-| `position_by_date` | error | A new skill position is not used in week 1. |
+| `position_by_date` | error | A new skill position is not used in week 1. Without `current_positions`, also a front lever position. |
+| `position_too_hard` | error | A front lever position is above the hardest one in `current_positions`. |
 | `volume_drop` | review | A training week has over 20% fewer hard sets than the last one. |
 
-The checker cannot know which position you can do today, so check that yourself.
+The checker knows your front lever position only from `current_positions`. For other skills it
+cannot know which position you can do today, so check that yourself.
 
 A training week is a week that is not Deload or Test. The report also prints sets per muscle group
 for each week.

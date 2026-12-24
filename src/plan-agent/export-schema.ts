@@ -1,6 +1,7 @@
 /** The input of the plan agent: a training export plus goals. Zod only; no I/O. */
 import { z } from "zod";
 import { CATALOG_BY_SLUG } from "../plan-import/exercise-catalog.js";
+import { FRONT_LEVER_STEPS } from "../plan-import/exercise-library.js";
 import type { HspuStep, Tag } from "../plan-import/types.js";
 
 const isoDate = z.iso.date();
@@ -8,6 +9,10 @@ const num = z.number().nullable();
 const level = z.enum(["GREEN", "YELLOW", "RED"]);
 
 const exerciseSlug = z.string().refine((s) => CATALOG_BY_SLUG.has(s), "unknown exercise slug");
+
+const position = z
+  .string()
+  .refine((s) => FRONT_LEVER_STEPS.some((p) => p.slug === s), "not a front lever position");
 
 export const TAGS = [
   "skill_strength",
@@ -45,6 +50,8 @@ export const ConstraintsSchema = z
     thursday_class: z.boolean(),
     max_weeks_between_deloads: z.number().int().positive(),
     avoid_exercises: z.array(exerciseSlug),
+    /** Skill positions the lifter can do today. The hardest one counts. */
+    current_positions: z.array(position).min(1).optional(),
     week_template: z
       .strictObject({
         Monday: DaySchema.optional(),

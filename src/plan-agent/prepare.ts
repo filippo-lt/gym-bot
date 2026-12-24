@@ -73,7 +73,8 @@ export async function prepareFiles(input: {
     { name: "export.json", content: json(noNulls) },
     { name: "summary.json", content: json(summarize(data, hspuLadder)) },
     { name: "previous-plan.json", content: compactPlan(previous) },
-    { name: "allowed.json", content: json(allowedValues(hspuLadder)) },
+    // One level deeper, so each exercise is on its own line.
+    { name: "allowed.json", content: `${lines(allowedValues(hspuLadder), 3)}\n` },
     { name: "context.json", content: json(context) },
     { name: "check.mjs", content: await bundleChecker() },
   ];

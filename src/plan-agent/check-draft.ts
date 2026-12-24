@@ -7,6 +7,7 @@ import { VOLUME_TYPES } from "../charts/series.js";
 import { applyOverrides } from "../plan-import/apply-overrides.js";
 import { buildPlan } from "../plan-import/build-plan.js";
 import { CATALOG_BY_SLUG, PLAN_NAME_MAP } from "../plan-import/exercise-catalog.js";
+import { FRONT_LEVER_STEPS, SKILL_GATE_SESSIONS } from "../plan-import/exercise-library.js";
 import { parsePrescription } from "../plan-import/parse-prescription.js";
 import { computeRir } from "../plan-import/rir.js";
 import type {
@@ -97,6 +98,39 @@ const isSkillPosition = (p: Proposal) =>
   p.tags.some((t) => t === "skill_strength" || t === "skill_practice") &&
   ["timed", "bodyweight_reps"].includes(p.exercise.type);
 
+const BY_DATE =
+  "not used in week 1: use only the position the lifter can do today, " +
+  "and put the next one in the note of its rows (for a proposal, also in next_step)";
+
+/** The catalog has every front lever position, so another name would only avoid their check. */
+const isFrontLever = (p: Proposal) =>
+  [p.plan_name, p.exercise.slug, p.exercise.name].some((s) => /front[\s_-]*lever/i.test(s));
+
+/** The catalog's skill positions. The lifter decides the move, so a plan cannot date it. */
+function checkPositions(
+  items: ParsedItem[],
+  current: string[] | undefined,
+  error: (code: string, ref: string, detail: string) => void,
+): void {
+  const allowed = FRONT_LEVER_STEPS.filter((s) => current?.includes(s.slug)).at(-1);
+  const next = FRONT_LEVER_STEPS.find((s) => s.order === (allowed?.order ?? 0) + 1);
+  const name = (slug: string) => CATALOG_BY_SLUG.get(slug)?.name ?? slug;
+  for (const step of FRONT_LEVER_STEPS) {
+    const rows = items.filter((i) => i.exercise_options.includes(step.slug));
+    if (rows.length === 0) continue;
+    if (!allowed) {
+      if (!rows.some((i) => i.week === 1)) error("position_by_date", name(step.slug), BY_DATE);
+    } else if (next && step.order > allowed.order) {
+      error(
+        "position_too_hard",
+        name(step.slug),
+        `allowed: ${name(allowed.slug)} or easier. Move to ${name(next.slug)} only after all ` +
+          `sets at ${allowed.gate_s}s in good form in ${SKILL_GATE_SESSIONS} sessions in a row`,
+      );
+    }
+  }
+}
+
 /**
  * Flags that make a draft fail. The others need a person to accept them. An extra set ("+ 1 easy
  * BW set") and "N easy sets, then stop" have no rep target on purpose, as in the current plan.
@@ -150,6 +184,8 @@ function readProposals(
     const { slug, equipment_slug } = p.exercise;
     if (CATALOG_BY_SLUG.has(slug) || Object.hasOwn(PLAN_NAME_MAP, p.plan_name)) {
       fail("proposal_in_catalog", p.plan_name, `"${slug}" or its plan name is already known`);
+    } else if (isFrontLever(p)) {
+      fail("proposal_in_catalog", p.plan_name, "use the front lever exercises in allowed.json");
     } else if (p.exercise.type === "skill_ladder") {
       // parsePrescription reads every skill_ladder row as HSPU.
       fail(
@@ -364,12 +400,7 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
       detail: `"${name}": ${next}${p.reason} (add it to exercise-catalog.ts to accept)`,
     });
     if (isSkillPosition(p) && !built.items.some((i) => i.week === 1 && i.plan_name === name)) {
-      error(
-        "position_by_date",
-        name,
-        "not used in week 1: propose only the position the lifter can do today, " +
-          "and put the next one in next_step",
-      );
+      error("position_by_date", name, BY_DATE);
     }
   }
 
@@ -379,6 +410,7 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
   });
   const { items, weeks, exercises } = resolved.plan;
   stats.rows = items.filter((i) => i.sub_item === 0).length;
+  checkPositions(items, c.current_positions, error);
 
   for (const item of items) {
     const ref = `${item.key} ${item.plan_name}`;
