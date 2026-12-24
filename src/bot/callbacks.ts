@@ -65,6 +65,8 @@ export const cb = {
   history: (exerciseId: number) => `hx:${exerciseId}`,
   /** /chart for one exercise, or "v" for the volume chart. Not part of CallbackAction: parsed by parseChartCallback. */
   chart: (exerciseId: number | "v") => `ch:${exerciseId}`,
+  /** /show for one exercise. Not part of CallbackAction: parsed by parseShowCallback. */
+  show: (exerciseId: number) => `sh:${exerciseId}`,
 };
 
 const int = (s: string | undefined): number | null =>
@@ -193,5 +195,11 @@ export function parseHistoryCallback(data: string): { exerciseId: number } | nul
 export function parseChartCallback(data: string): { exerciseId: number } | { volume: true } | null {
   if (data === "ch:v") return { volume: true };
   const m = /^ch:(\d{1,9})$/.exec(data);
+  return m ? { exerciseId: Number(m[1]) } : null;
+}
+
+/** `sh:<exerciseId>`: handled by its own bot handler, outside the logging flow's dispatch. */
+export function parseShowCallback(data: string): { exerciseId: number } | null {
+  const m = /^sh:(\d{1,9})$/.exec(data);
   return m ? { exerciseId: Number(m[1]) } : null;
 }

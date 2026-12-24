@@ -4,7 +4,11 @@ Where GymBot stands, what is still open, and what comes next. Update this file a
 
 _Last updated: 19 Oct 2026 (M6–M9 live-tested in Telegram Web on Mon 19 Oct; fixes for what it found are in a PR to `dev`, not deployed yet)._
 
-## Coaching notes in the session (24 Dec 2026): not merged, not deployed
+## Show an exercise: picture and form tips (24 Dec 2026): merged to `dev`, not deployed
+
+`/show dips`, `/show` (today's exercises as buttons) and "show me how to do a face pull" send a picture card with form tips (design: `docs/superpowers/specs/2026-12-24-show-exercise-design.md`). No migration, no new env var. **After the deploy, run `pnpm telegram:setup <url>`** so `/show` appears in the command menu. The new exercises of the list below are only found once `pnpm exercises:seed` has run.
+
+## Coaching notes in the session (24 Dec 2026): merged to `dev`, not deployed
 
 `/today`, `/session`, `/next` and the morning message show the plan's note under each open exercise (pain rules, stop rules, missed-day rules), and `get_session` returns it as `plan_note`. Before, a note appeared only on a heavy Thursday without advice. A swapped exercise keeps the note, prefixed with the planned exercise's name. No migration.
 

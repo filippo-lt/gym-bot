@@ -15,6 +15,7 @@ import {
   type StageResult,
   saveMemoryInputSchema,
   setBandKgInputSchema,
+  showExerciseInputSchema,
   skipItemsInputSchema,
   swapExerciseInputSchema,
   undoLastInputSchema,
@@ -26,6 +27,7 @@ export type ToolName =
   | "get_exercise_history"
   | "get_alternatives"
   | "render_chart"
+  | "show_exercise"
   | "log_sets"
   | "edit_last_entry"
   | "undo_last_entry"
@@ -43,6 +45,7 @@ export const READ_TOOLS: readonly string[] = [
   "get_exercise_history",
   "get_alternatives",
   "render_chart",
+  "show_exercise",
 ];
 
 export function inputSchema(schema: z.ZodType): ToolDef["input_schema"] {
@@ -80,6 +83,12 @@ export const TOOLS: ToolDef[] = [
     description:
       "Read-only. Renders a progress chart image for an exercise (load = e1RM per session, reps = most reps in one set) or weekly volume per muscle group (hard sets); the image is sent after your reply. Returns the chart's key numbers. Call it when the user asks about trends, progress or a chart.",
     input_schema: inputSchema(renderChartInputSchema),
+  },
+  {
+    name: "show_exercise",
+    description:
+      "Read-only. Shows one exercise: a picture card with form tips is sent to the user after your reply. Returns its muscles, tips and common mistake. Call it for 'show me X', 'how do I do X', 'what does X look like' and form or technique questions. Give exercise.said (the user's words) and slug only when sure.",
+    input_schema: inputSchema(showExerciseInputSchema),
   },
   {
     name: "log_sets",
@@ -197,6 +206,11 @@ export async function executeTool(
       const p = renderChartInputSchema.safeParse(rawInput);
       if (!p.success) return invalid(p.error);
       return fromRead(await backend.renderChart(p.data));
+    }
+    case "show_exercise": {
+      const p = showExerciseInputSchema.safeParse(rawInput);
+      if (!p.success) return invalid(p.error);
+      return fromRead(await backend.showExercise(p.data));
     }
     case "save_memory": {
       const p = saveMemoryInputSchema.safeParse(rawInput);

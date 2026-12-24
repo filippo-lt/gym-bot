@@ -122,6 +122,24 @@ export function formatChartMenu(mainLifts: { id: number; name: string }[]): Mess
   };
 }
 
+/** Ambiguous /show: one button per candidate. */
+export function formatShowChoice(
+  said: string,
+  candidates: { id: number; name: string }[],
+): Message {
+  return {
+    text: `Which exercise is "${esc(said)}"?`,
+    keyboard: candidates.map((c) => [{ text: c.name, data: cb.show(c.id) }]),
+  };
+}
+
+/** /show with no argument: one button per exercise of today, else just the usage line. */
+export function formatShowMenu(today: { id: number; name: string }[]): Message {
+  return { text: SHOW_USAGE, keyboard: today.map((e) => [{ text: e.name, data: cb.show(e.id) }]) };
+}
+
+export const SHOW_USAGE = "Which exercise? For example: /show dips";
+export const SHOW_UNKNOWN = "I don't know that exercise. Try /show dips.";
 export const CHART_USAGE =
   "Which chart? For example: /chart squat · /chart pull-up · /chart volume";
 export const CHART_FAILED = "Sorry, I couldn't draw that chart right now.";

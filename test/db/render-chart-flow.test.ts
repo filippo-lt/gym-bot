@@ -213,7 +213,7 @@ describe("render_chart in chat", () => {
     expect(t.methods()).toEqual(["sendMessage", "sendPhoto"]);
     expect(String(t.calls[1]?.payload.caption)).toContain("2 sessions");
     const results = JSON.stringify(t.model.messageSnapshots.at(-1));
-    expect(results).toContain("one chart per message");
+    expect(results).toContain("one picture per message");
   });
 
   it("sends no photo for an unknown exercise", async () => {

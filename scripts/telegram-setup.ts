@@ -39,6 +39,7 @@ try {
     { command: "bw", description: "Log my bodyweight" },
     { command: "class", description: "Log Thursday's class" },
     { command: "swap", description: "Swap an exercise" },
+    { command: "show", description: "Exercise picture and form tips" },
     { command: "plan", description: "Plan overview" },
     { command: "history", description: "Last sessions of an exercise" },
     { command: "chart", description: "Progress chart" },

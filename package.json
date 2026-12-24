@@ -17,6 +17,7 @@
     "plan:parse": "tsx scripts/plan-parse.ts",
     "plan:seed": "tsx scripts/plan-seed.ts",
     "exercises:seed": "tsx scripts/exercises-seed.ts",
+    "exercises:art": "tsx scripts/exercise-art.ts",
     "plan:agent": "tsx scripts/plan-agent.ts",
     "progression:worksheet": "tsx scripts/progression-worksheet.ts",
     "history:review": "tsx scripts/history-import.ts --review",

@@ -62,6 +62,7 @@ export const HELP_TEXT = [
   "/plan — week, phases and next deload",
   "/history — last sessions of an exercise, e.g. /history squat",
   "/chart — progress chart, e.g. /chart squat or /chart volume",
+  "/show — picture and form tips of an exercise, e.g. /show dips",
   "/undo — remove your last log",
   "/memory — what I remember about you",
   "/usage — AI and voice usage",
@@ -86,6 +87,7 @@ export const HELP_TEXT = [
   "• red band is 15 kg",
   "• what should I squat today?",
   "• show me Monday's session",
+  "• show me how to do a face pull",
 ].join("\n");
 
 export const TEXT_ONLY = "I can read text, voice notes and class board photos.";
