@@ -1,10 +1,12 @@
-/** `pnpm plan:agent sample | prepare | check | run`. See docs/PLAN-AGENT.md. */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+/** `pnpm plan:agent sample | export | prepare | check | run`. See docs/PLAN-AGENT.md. */
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
+import { z } from "zod";
 import { type CheckContext, checkDraft, formatReport } from "../src/plan-agent/check-draft.js";
+import { ExportError, exportHistory } from "../src/plan-agent/export-history.js";
 import {
   GoalsFileSchema,
   trainingExportSchema,
@@ -31,6 +33,9 @@ const { values, positionals } = parseArgs({
   options: {
     export: { type: "string" },
     goals: { type: "string" },
+    from: { type: "string" },
+    to: { type: "string" },
+    out: { type: "string" },
     new: { type: "string" },
     context: { type: "string" },
     budget: { type: "string" },
@@ -47,13 +52,97 @@ function write(path: string, content: string): void {
 
 const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
+/** A JSON input file, or an `ExportError` of one line. */
+function readInput<T>(flag: string, path: string, schema: z.ZodType<T>): T {
+  const fail = (why: string) => new ExportError(`${flag} ${path}: ${why}`);
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (e) {
+    throw fail(`cannot read the file (${(e as NodeJS.ErrnoException).code})`);
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw fail("not valid JSON");
+  }
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const [issue] = result.error.issues;
+  throw fail(`${issue?.path.join(".") || "file"}: ${issue?.message}`);
+}
+
+const isInside = (dir: string, path: string) => {
+  const rel = relative(dir, path);
+  return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
+};
+
+/** The path with symlinks resolved; the last parts may not exist yet. */
+function realPath(path: string): string {
+  if (existsSync(path)) return realpathSync(path);
+  const parent = dirname(path);
+  return parent === path ? path : join(realPath(parent), basename(path));
+}
+
+async function exportCommand(): Promise<number> {
+  if (!values.goals) throw new ExportError("export needs --goals <file>.");
+  const goals = readInput("--goals", values.goals, GoalsFileSchema);
+  for (const flag of ["from", "to"] as const) {
+    if (values[flag] !== undefined && !z.iso.date().safeParse(values[flag]).success) {
+      throw new ExportError(`--${flag} must be a date like 2026-10-31.`);
+    }
+  }
+  const out = resolve(values.out ?? resolve(work, "export.json"));
+  const real = realPath(out);
+  if (isInside(realPath(root), real) && !isInside(realPath(work), real)) {
+    throw new ExportError(
+      "--out is in the repo, which is public. Use a path in .plan-agent/ or outside the repo.",
+    );
+  }
+  await import("./load-env.js");
+  const { closeDb, getDb } = await import("../src/db/client.js");
+  const { trainingDate } = await import("../src/domain/calendar.js");
+  try {
+    const { data, leftOut } = await exportHistory(getDb(), {
+      goals,
+      ladder: loadHspuLadder(resolve(root, "seed/hspu-ladder.json")),
+      ...(values.from ? { from: values.from } : {}),
+      to: values.to ?? trainingDate(new Date()),
+    });
+    write(out, json(data));
+    const dates = data.sessions.map((s) => s.date);
+    console.log(`Wrote ${out}`);
+    console.log(
+      `Sessions (one per exercise and day): ${dates.length}` +
+        (dates.length > 0 ? `, ${dates[0]} to ${dates.at(-1)}` : ""),
+    );
+    console.log(`Bodyweight entries: ${data.bodyweight.length}`);
+    console.log(`Classes: ${data.classes.length}`);
+    console.log(`Left out (not in the exercise catalog): ${leftOut.length}`);
+    for (const l of leftOut) {
+      console.log(`  ${l.exercise} (${l.muscle_group}), sessions: ${l.sessions}`);
+    }
+    console.log("This is real history: `run` needs --allow-real-data.");
+    return 0;
+  } catch (e) {
+    if (e instanceof ExportError || (e as Error).name === "EnvError") throw e;
+    // A database error message can hold the SQL, its values or the host: print name and code only.
+    const { name, cause, code } = e as Error & { code?: string; cause?: { code?: string } };
+    throw new ExportError(
+      `Export failed (${[name, cause?.code ?? code].filter(Boolean).join(" ")}).`,
+    );
+  } finally {
+    await closeDb();
+  }
+}
+
 async function load(exportPath: string) {
   const equipment = loadEquipment(resolve(root, "seed/equipment.json"));
   const hspuLadder = loadHspuLadder(resolve(root, "seed/hspu-ladder.json"));
-  const read = (path: string): unknown => JSON.parse(readFileSync(path, "utf8"));
-  const exported = trainingExportSchema(hspuLadder).parse(read(exportPath));
+  const exported = readInput("--export", exportPath, trainingExportSchema(hspuLadder));
   const data = values.goals
-    ? withGoals(exported, GoalsFileSchema.parse(read(values.goals)))
+    ? withGoals(exported, readInput("--goals", values.goals, GoalsFileSchema))
     : exported;
   const previousPlan = readPlanFile(resolve(root, "seed/hybrid-strength-plan.json"));
   return {
@@ -80,6 +169,8 @@ async function main(): Promise<number> {
     console.log(`Wrote made-up history to ${samplePath}`);
     return 0;
   }
+
+  if (command === "export") return exportCommand();
 
   if (command === "prepare") {
     // Rewritten each time, so an old copy cannot hide a change to the sample.
@@ -146,10 +237,17 @@ async function main(): Promise<number> {
 
   console.error(
     "Usage: pnpm plan:agent sample | prepare [--export f] [--goals f]\n" +
+      "       pnpm plan:agent export --goals f [--from d] [--to d] [--out f]\n" +
       "       pnpm plan:agent check <plan.json> [--new f] [--context f]\n" +
       "       pnpm plan:agent run --export f [--goals f] --spend [--budget 3] [--model m] [--allow-real-data]",
   );
   return 2;
 }
 
-process.exitCode = await main();
+try {
+  process.exitCode = await main();
+} catch (e) {
+  if (!(e instanceof ExportError) && (e as Error).name !== "EnvError") throw e;
+  console.error((e as Error).message);
+  process.exitCode = 1;
+}

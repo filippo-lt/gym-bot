@@ -48,6 +48,53 @@ describe("sample history", () => {
   });
 });
 
+describe("optional session fields", () => {
+  const data = sampleExport();
+  const set = { reps: 5, load_kg: null, added_kg: null, assist_kg: null, rir: 2 };
+  const session = {
+    date: "2026-10-05",
+    week: 2,
+    is_deload: false,
+    is_test: false,
+    exercise: "pull_up",
+    sets: [{ ...set, duration_s: null, clean: true }],
+  };
+  const of = (change: object, sets: object = {}) => {
+    const parsed = schema.parse({
+      ...data,
+      bodyweight: [{ date: "2026-10-01", kg: 70 }],
+      readiness: [],
+      sessions: [{ ...session, ...change, sets: [{ ...session.sets[0], ...sets }] }],
+    });
+    return summarize(parsed, hspuLadder).exercises[0];
+  };
+  const e1rm = (kg: number) => Math.round(kg * (1 + 7 / 30) * 10) / 10;
+
+  it("default to what old exports meant", () => {
+    expect(of({})?.e1rm_kg?.best).toBe(e1rm(70));
+    expect(of({})?.best_clean_reps).toBe(5);
+  });
+
+  it("change the math where they say something", () => {
+    expect(of({ bw_kg: 80 })?.e1rm_kg?.best).toBe(e1rm(80));
+    expect(of({ bw_kg: null })?.e1rm_kg).toBeNull();
+    expect(of({ per_set_unknown: true })).toMatchObject({ e1rm_kg: null, best_clean_reps: null });
+    expect(of({ readiness: "RED" })?.e1rm_kg).toBeNull();
+  });
+
+  it("never count a band set as unassisted", () => {
+    const mapped = of({}, { band: "red", assist_kg: 15 });
+    expect(mapped?.e1rm_kg?.best).toBe(e1rm(55));
+    expect(mapped?.best_clean_reps).toBeNull();
+    expect(of({}, { band: "blue" })).toMatchObject({ e1rm_kg: null, best_clean_reps: null });
+  });
+
+  it("accepts left_out", () => {
+    const left_out = [{ exercise: "Sled drag", muscle_group: "back", sessions: 2 }];
+    expect(schema.parse({ ...data, left_out }).left_out).toEqual(left_out);
+  });
+});
+
 describe("constraints", () => {
   const c = sampleExport().constraints;
   const ok = (change: object) => ConstraintsSchema.safeParse({ ...c, ...change }).success;
