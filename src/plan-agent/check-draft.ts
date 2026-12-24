@@ -17,7 +17,7 @@ import type {
   ParsedPlan,
   ParseFlag,
 } from "../plan-import/types.js";
-import type { Constraints } from "./export-schema.js";
+import { type Constraints, TAGS } from "./export-schema.js";
 
 export interface CheckContext {
   constraints: Constraints;
@@ -39,6 +39,9 @@ export interface CheckResult {
     weeks: number;
     rows: number;
     hard_sets_per_week: number[];
+    /** Muscle group of the first option → hard sets per week. Timed holds are apart. */
+    sets_per_muscle_group: Record<string, number[]>;
+    timed_sets_per_muscle_group: Record<string, number[]>;
     max_day_minutes: number;
   };
 }
@@ -47,30 +50,14 @@ export const DAY_KEYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
 export const DELOAD_PHASE = "Deload";
 export const TEST_PHASE = "Test";
 
-const TAGS = [
-  "skill_strength",
-  "skill_practice",
-  "vertical_pull",
-  "vertical_press",
-  "horizontal_press",
-  "row",
-  "hinge",
-  "squat",
-  "unilateral_leg",
-  "core",
-  "accessory",
-  "prehab",
-  "hiit",
-  "mobility",
-  "warmup",
-  "recovery",
-  "class",
-] as const;
-
 const ProposalSchema = z
   .strictObject({
     plan_name: z.string().min(1),
     reason: z.string().min(1),
+    // Short, so the report shows it whole.
+    next_step: z
+      .strictObject({ position: z.string().min(1).max(40), when: z.string().min(1).max(80) })
+      .optional(),
     tags: z.array(z.enum(TAGS)).min(1),
     exercise: z.strictObject({
       slug: z.string().regex(/^[a-z][a-z0-9_]*$/),
@@ -104,6 +91,11 @@ const ProposalSchema = z
   );
 
 type Proposal = z.infer<typeof ProposalSchema>;
+
+/** A position of a new skill. The bot cannot move the lifter to the next one by itself. */
+const isSkillPosition = (p: Proposal) =>
+  p.tags.some((t) => t === "skill_strength" || t === "skill_practice") &&
+  ["timed", "bodyweight_reps"].includes(p.exercise.type);
 
 /**
  * Flags that make a draft fail. The others need a person to accept them. An extra set ("+ 1 easy
@@ -173,6 +165,14 @@ function readProposals(
     } else {
       slugs.add(slug);
       out.set(p.plan_name, p);
+      // Kept in the map, so its rows are still parsed.
+      if (isSkillPosition(p) && !p.next_step) {
+        fail(
+          "proposal_next_step",
+          p.plan_name,
+          'add "next_step": {"position": "the next harder position", "when": "a measurable gate"}',
+        );
+      }
     }
   });
   return out;
@@ -259,11 +259,22 @@ interface RawShape {
   weeks: { week: number; phase: string; days: Record<string, unknown> }[];
 }
 
+function emptyStats(): CheckResult["stats"] {
+  return {
+    weeks: 0,
+    rows: 0,
+    hard_sets_per_week: [],
+    sets_per_muscle_group: {},
+    timed_sets_per_muscle_group: {},
+    max_day_minutes: 0,
+  };
+}
+
 function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): CheckResult {
   const errors: Finding[] = [];
   const review: Finding[] = [];
   const error = (code: string, ref: string, detail: string) => errors.push({ code, ref, detail });
-  const stats = { weeks: 0, rows: 0, hard_sets_per_week: [] as number[], max_day_minutes: 0 };
+  const stats = emptyStats();
   const done = (): CheckResult => ({
     status: errors.length > 0 ? "fail" : review.length > 0 ? "needs_review" : "pass",
     errors,
@@ -341,13 +352,25 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
   const proposals = readProposals(proposalsRaw, ctx, errors);
   const used = new Set(built.items.map((i) => i.plan_name));
   for (const [name, p] of proposals) {
-    if (used.has(name)) {
-      review.push({
-        code: "new_exercise",
-        ref: p.exercise.slug,
-        detail: `"${name}": ${p.reason} (add it to exercise-catalog.ts to accept)`,
-      });
-    } else error("proposal_unused", name, "no plan row uses this name");
+    if (!used.has(name)) {
+      error("proposal_unused", name, "no plan row uses this name");
+      continue;
+    }
+    // Before the reason: the report cuts long details.
+    const next = p.next_step ? `next: ${p.next_step.position} when ${p.next_step.when}. ` : "";
+    review.push({
+      code: "new_exercise",
+      ref: p.exercise.slug,
+      detail: `"${name}": ${next}${p.reason} (add it to exercise-catalog.ts to accept)`,
+    });
+    if (isSkillPosition(p) && !built.items.some((i) => i.week === 1 && i.plan_name === name)) {
+      error(
+        "position_by_date",
+        name,
+        "not used in week 1: propose only the position the lifter can do today, " +
+          "and put the next one in next_step",
+      );
+    }
   }
 
   const resolved = applyOverrides(withProposals(built, proposals), {
@@ -388,15 +411,55 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
     } else error(issue.scope, issue.ref, issue.detail);
   }
 
-  const types = new Map(exercises.map((e) => [e.slug, e.type]));
+  const catalog = new Map(exercises.map((e) => [e.slug, e]));
+  const ladder = new Map(ctx.hspuLadder.map((s) => [s.slug, s.order]));
   let lastTraining: number | null = null;
-  for (const w of weeks) {
+  let lastBuild: { week: number; hard: number } | null = null;
+  let topStep: { slug: string; order: number; ref: string } | null = null;
+  weeks.forEach((w, index) => {
     const own = items.filter((i) => i.week === w.week);
-    const hard = own.reduce((sum, i) => {
-      const type = types.get(i.exercise_options[0] ?? "");
-      return type && VOLUME_TYPES.includes(type) ? sum + (i.sets_max ?? 0) : sum;
-    }, 0);
+    const build = !w.is_deload && !w.is_test;
+    let hard = 0;
+    for (const item of own) {
+      const exercise = catalog.get(item.exercise_options[0] ?? "");
+      if (!exercise) continue;
+      const counted = VOLUME_TYPES.includes(exercise.type);
+      if (!counted && exercise.type !== "timed") continue;
+      const sets = item.sets_max ?? 0;
+      const byGroup = counted ? stats.sets_per_muscle_group : stats.timed_sets_per_muscle_group;
+      byGroup[exercise.muscle_group] ??= weeks.map(() => 0);
+      const perWeek = byGroup[exercise.muscle_group] as number[];
+      perWeek[index] = (perWeek[index] ?? 0) + sets;
+      if (counted) hard += sets;
+    }
     stats.hard_sets_per_week.push(hard);
+
+    if (build) {
+      if (lastBuild && hard < lastBuild.hard * 0.8) {
+        review.push({
+          code: "volume_drop",
+          ref: `week ${w.week}`,
+          detail:
+            `${hard} hard sets, week ${lastBuild.week} has ${lastBuild.hard}: ` +
+            "explain it in rationale.md",
+        });
+      }
+      lastBuild = { week: w.week, hard };
+      // Compared with earlier weeks only, so the order of the days does not matter.
+      const before = topStep;
+      for (const item of own) {
+        const order = ladder.get(item.hspu_step ?? "");
+        if (order === undefined) continue;
+        const ref = `${item.key} ${item.plan_name}`;
+        if (before && order < before.order) {
+          error("hspu_step_back", ref, `${item.hspu_step} after ${before.slug} (${before.ref})`);
+        }
+        if (!topStep || order > topStep.order) {
+          topStep = { slug: item.hspu_step as string, order, ref: item.key };
+        }
+      }
+    }
+
     if (!w.is_deload) lastTraining = hard;
     else if (lastTraining !== null && hard >= lastTraining) {
       error(
@@ -406,8 +469,22 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
       );
     }
 
-    for (const day of ["mon", "tue", "wed", "thu", "fri"] as const) {
+    for (const [n, day] of (["mon", "tue", "wed", "thu", "fri"] as const).entries()) {
       const rows = own.filter((i) => i.weekday === day && i.sub_item === 0);
+      const template = c.week_template?.[DAY_KEYS[n] as (typeof DAY_KEYS)[number]];
+      if (template) {
+        for (const tag of w.is_test ? [] : template.must_have) {
+          if (!rows.some((r) => r.tags.includes(tag))) {
+            error("day_focus_missing", `week ${w.week} ${day}`, `no row tagged ${tag}`);
+          }
+        }
+        const { only } = template;
+        for (const r of only ? rows : []) {
+          if (!r.tags.some((t) => only?.includes(t))) {
+            error("day_focus_other", `${r.key} ${r.plan_name}`, `this day is only ${only}`);
+          }
+        }
+      }
       if (day === "thu" && c.thursday_class) {
         for (const name of [CLASS_NAME, "Thursday exposure"]) {
           if (!rows.some((r) => r.plan_name === name)) {
@@ -422,7 +499,7 @@ function run(raw: string, ctx: CheckContext, proposalsRaw: string | undefined): 
         error("session_too_long", `week ${w.week} ${day}`, `${minutes} > ${c.max_session_min} min`);
       }
     }
-  }
+  });
   return done();
 }
 
@@ -434,7 +511,7 @@ export function checkDraft(raw: string, ctx: CheckContext, proposalsRaw?: string
       status: "fail",
       errors: [{ code: "internal_error", ref: "plan", detail: String(e) }],
       review: [],
-      stats: { weeks: 0, rows: 0, hard_sets_per_week: [], max_day_minutes: 0 },
+      stats: emptyStats(),
     };
   }
 }
@@ -454,6 +531,12 @@ function group(title: string, list: Finding[]): string[] {
   ];
 }
 
+function perGroup(title: string, byGroup: Record<string, number[]>): string[] {
+  const groups = Object.keys(byGroup).sort();
+  if (groups.length === 0) return [];
+  return [title, ...groups.map((g) => `  ${g}: ${byGroup[g]?.join(" ")}`)];
+}
+
 export function formatReport(r: CheckResult): string {
   return [
     `Status: ${r.status}`,
@@ -461,5 +544,10 @@ export function formatReport(r: CheckResult): string {
     ...group("Review items", r.review),
     `Weeks: ${r.stats.weeks}, rows: ${r.stats.rows}, longest day: ${r.stats.max_day_minutes} min`,
     `Hard sets per week: ${r.stats.hard_sets_per_week.join(" ")}`,
+    ...perGroup(
+      "Hard sets per muscle group, per week (timed holds are not counted):",
+      r.stats.sets_per_muscle_group,
+    ),
+    ...perGroup("Timed sets per muscle group, per week:", r.stats.timed_sets_per_muscle_group),
   ].join("\n");
 }

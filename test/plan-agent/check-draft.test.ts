@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type CheckContext, checkDraft } from "../../src/plan-agent/check-draft.js";
+import { type CheckContext, checkDraft, formatReport } from "../../src/plan-agent/check-draft.js";
+import { sampleExport } from "../../src/plan-agent/sample-history.js";
 import { type Draft, handMadeDraft, row, rowsOf, seedContext, seedRaw } from "./fixtures.js";
 
 const codes = (list: { code: string }[]) => [...new Set(list.map((f) => f.code))].sort();
@@ -10,6 +11,9 @@ const withConstraints = (c: Partial<CheckContext["constraints"]>): CheckContext 
   ...seedContext,
   constraints: { ...seedContext.constraints, ...c },
 });
+
+const withTemplate = (week_template: CheckContext["constraints"]["week_template"]) =>
+  withConstraints({ week_template });
 
 describe("checkDraft on the current plan file", () => {
   it("needs review with no errors", () => {
@@ -229,29 +233,178 @@ describe("a new skill, one timed exercise per position", () => {
       is_main_lift: false,
     },
   });
-  const tuck = position("front_lever_tuck", "Tuck front lever");
+  const next = { position: "Advanced tuck", when: "all sets at 12s clean in 2 sessions" };
+  const tuck = { ...position("front_lever_tuck", "Tuck front lever"), next_step: next };
   const advanced = position("front_lever_advanced_tuck", "Advanced tuck front lever");
-  const proposals = JSON.stringify([tuck, advanced]);
+  const proposals = JSON.stringify([tuck]);
   const use = (d: Draft, week: number, exercise: string, prescription: string) =>
     Object.assign(row(d, week, "Monday", "Lat pulldown"), { exercise, prescription });
   const draft = (first: string) =>
     handMadeDraft((d) => {
       use(d, 1, tuck.plan_name, first);
-      use(d, 5, advanced.plan_name, "4 × 8–12s");
+      use(d, 5, tuck.plan_name, "4 × 10–15s");
     });
 
-  it("two positions in different weeks need review, with no errors", () => {
+  it("one position from week 1 needs review, with its next step", () => {
     const r = checkDraft(draft("4 × 8–12s"), seedContext, proposals);
     expect(r.errors).toEqual([]);
     expect(r.status).toBe("needs_review");
-    expect(r.review.filter((f) => f.code === "new_exercise").map((f) => f.ref)).toEqual([
-      "front_lever_tuck",
-      "front_lever_advanced_tuck",
+    const found = r.review.find((f) => f.code === "new_exercise");
+    expect(found?.detail).toContain(`next: ${next.position} when ${next.when}`);
+    expect(r.stats.timed_sets_per_muscle_group.back?.slice(0, 5)).toEqual([4, 0, 0, 0, 4]);
+    expect(formatReport(r)).toContain("Timed sets per muscle group");
+  });
+
+  it("a skill position needs next_step", () => {
+    const { next_step: _n, ...bare } = tuck;
+    const r = checkDraft(draft("4 × 8–12s"), seedContext, JSON.stringify([bare]));
+    expect(codes(r.errors)).toEqual(["proposal_next_step"]);
+    expect(r.errors[0]?.detail).toContain('"next_step"');
+  });
+
+  it("a position that starts after week 1 is scheduled by date", () => {
+    const later = handMadeDraft((d) => {
+      use(d, 1, tuck.plan_name, "4 × 8–12s");
+      use(d, 5, advanced.plan_name, "4 × 8–12s");
+    });
+    const both = JSON.stringify([tuck, { ...advanced, next_step: next }]);
+    const r = checkDraft(later, seedContext, both);
+    expect(r.errors.map((f) => [f.code, f.ref])).toEqual([
+      ["position_by_date", advanced.plan_name],
     ]);
+  });
+
+  it("a position tagged as skill practice follows the same rules", () => {
+    const later = handMadeDraft((d) => use(d, 5, tuck.plan_name, "4 × 8–12s"));
+    const practice = { ...tuck, tags: ["skill_practice"] };
+    const r = checkDraft(later, seedContext, JSON.stringify([practice]));
+    expect(codes(r.errors)).toContain("position_by_date");
+    const long = { ...tuck, next_step: { ...next, when: "x".repeat(81) } };
+    const tooLong = checkDraft(later, seedContext, JSON.stringify([long]));
+    expect(codes(tooLong.errors)).toContain("proposal_invalid");
   });
 
   it("the position name in the prescription is unparsed text", () => {
     const r = checkDraft(draft("Tuck front lever 4 × 8–12s"), seedContext, proposals);
     expect(codes(r.errors)).toContain("unparsed_text");
+  });
+
+  it("proposed exercises count for the week template", () => {
+    // Friday has no skill_strength row of its own.
+    const ctx = withTemplate({ Friday: { focus: "skill", must_have: ["skill_strength"] } });
+    const raw = handMadeDraft((d) =>
+      Object.assign(row(d, 1, "Friday", "Face pull"), {
+        exercise: tuck.plan_name,
+        prescription: "4 × 8–12s",
+      }),
+    );
+    const weeks = checkDraft(raw, ctx, proposals)
+      .errors.filter((f) => f.code === "day_focus_missing")
+      .map((f) => f.ref);
+    // 11 weeks that are not Test, less week 1.
+    expect(weeks).toHaveLength(10);
+    expect(weeks).not.toContain("week 1 fri");
+  });
+});
+
+describe("week template", () => {
+  const found = (ctx: CheckContext, raw = seedRaw) => checkDraft(raw, ctx).errors;
+
+  it("passes when every day has its tags", () => {
+    const ctx = withTemplate({
+      Monday: { focus: "pull", must_have: ["vertical_pull", "hinge"] },
+      Wednesday: {
+        focus: "bike",
+        must_have: ["hiit", "mobility"],
+        only: ["hiit", "mobility", "warmup"],
+      },
+    });
+    expect(found(ctx)).toEqual([]);
+  });
+
+  it("a missing tag is one error per week and tag, but not in the Test week", () => {
+    const ctx = withTemplate({ Monday: { focus: "legs", must_have: ["squat", "core"] } });
+    const squat = found(ctx).filter((f) => f.detail === "no row tagged squat");
+    expect(codes(found(ctx))).toEqual(["day_focus_missing"]);
+    expect(squat.map((f) => f.ref)).toEqual(
+      Array.from({ length: 11 }, (_, i) => `week ${i + 1} mon`),
+    );
+  });
+
+  it("only: every row, also in the Test week", () => {
+    const ctx = withTemplate({
+      Wednesday: { focus: "bike", must_have: [], only: ["hiit", "mobility", "warmup"] },
+    });
+    const raw = handMadeDraft((d) => {
+      rowsOf(d, 12, "Wednesday").push(row(d, 1, "Monday", "Lat pulldown"));
+    });
+    const errors = found(ctx, raw);
+    expect(codes(errors)).toEqual(["day_focus_other"]);
+    expect(errors[0]?.ref).toContain("w12-wed");
+  });
+
+  it("the sample constraints fit the current plan", () => {
+    const { start_date: _s, ...sample } = sampleExport().constraints;
+    expect(found(withConstraints(sample))).toEqual([]);
+  });
+});
+
+describe("volume and HSPU order", () => {
+  const review = (raw: string) => checkDraft(raw, seedContext).review;
+
+  it("volume_drop: a training week over 20% below the last one", () => {
+    const raw = handMadeDraft((d) => {
+      for (const day of ["Monday", "Tuesday", "Friday"]) {
+        for (const r of rowsOf(d, 5, day))
+          r.prescription = r.prescription.replace(/^\d(–\d)? ×/, "1 ×");
+      }
+    });
+    const drops = review(raw).filter((f) => f.code === "volume_drop");
+    // Week 5 is compared with week 3: week 4 is a Deload.
+    expect(drops.map((f) => f.ref)).toEqual(["week 5"]);
+    expect(drops[0]?.detail).toMatch(/^\d+ hard sets, week 3 has 43/);
+    expect(codes(review(seedRaw))).not.toContain("volume_drop");
+  });
+
+  const hspu = (week: number, prescription: string) =>
+    handMadeDraft((d) =>
+      Object.assign(row(d, week, "Tuesday", "HSPU progression"), { prescription }),
+    );
+
+  it("hspu_step_back: a named step below an earlier one", () => {
+    const r = checkDraft(hspu(9, "Feet-elevated pike push-up 4 × 6"), seedContext);
+    expect(r.errors.map((f) => f.code)).toEqual(["hspu_step_back"]);
+  });
+
+  it("two named steps in one week: the order of the days does not matter", () => {
+    for (const steps of [
+      ["Partial-ROM wall HSPU 2 × 3", "HSPU negative 2 × 3"],
+      ["HSPU negative 2 × 3", "Partial-ROM wall HSPU 2 × 3"],
+    ]) {
+      const plan = JSON.parse(hspu(5, steps[0] as string));
+      const { Tuesday, Friday } = plan.weeks[4].days;
+      const row = Tuesday.find((x: { exercise: string }) => x.exercise === "HSPU progression");
+      Friday.push({ ...row, prescription: steps[1], time: "1 min" });
+      expect(errorsOf(JSON.stringify(plan))).toEqual([]);
+    }
+  });
+
+  it.each([
+    [8, "Feet-elevated pike push-up 2 × 4"],
+    [12, "Feet-elevated pike push-up 2 × 4"],
+    [9, "Current progression 4 × 3"],
+  ])("but not in week %i with %s", (week, prescription) => {
+    expect(errorsOf(hspu(week, prescription))).toEqual([]);
+  });
+
+  it("counts sets per muscle group, adding up to the hard sets", () => {
+    const r = checkDraft(seedRaw, seedContext);
+    const groups = Object.values(r.stats.sets_per_muscle_group);
+    const totals = r.stats.hard_sets_per_week.map((_, i) =>
+      groups.reduce((sum, weeks) => sum + (weeks[i] ?? 0), 0),
+    );
+    expect(totals).toEqual(r.stats.hard_sets_per_week);
+    expect(formatReport(r)).toContain("timed holds are not counted");
+    expect(formatReport(r)).not.toContain("Timed sets");
   });
 });

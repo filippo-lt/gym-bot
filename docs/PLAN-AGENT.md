@@ -25,9 +25,9 @@ The agent's sandbox has no internet and no secrets. Web search and web fetch are
 
 ```bash
 pnpm plan:agent sample                  # made-up history → .plan-agent/sample-export.json
-pnpm plan:agent prepare [--export f]    # every file the agent would get → .plan-agent/prepared/
+pnpm plan:agent prepare [--export f] [--goals f]   # every file the agent would get → .plan-agent/prepared/
 pnpm plan:agent check <plan.json> [--new new-exercises.json] [--context context.json]
-pnpm plan:agent run --export f --spend [--budget 3] [--model …] [--allow-real-data]
+pnpm plan:agent run --export f [--goals f] --spend [--budget 3] [--model …] [--allow-real-data]
 ```
 
 `sample`, `prepare` and `check` are offline and free.
@@ -38,6 +38,33 @@ pnpm plan:agent run --export f --spend [--budget 3] [--model …] [--allow-real-
 
 The agent and environment are created once. Their ids are in `.plan-agent/state.json`. If you
 delete them in the Console, delete this file too.
+
+## Inputs
+
+The export holds the goals, the constraints and the logged history. The format is in
+`src/plan-agent/export-schema.ts`. Two constraints are optional:
+
+- `min_session_min`: the shortest session you want, at most `max_session_min`. It is only guidance
+  for the agent. The checker does not enforce it.
+- `week_template`: per day (Monday to Friday, each optional) a `focus` text, `must_have` tags and
+  optionally `only` tags. The tags are the ones of the plan names in `allowed.json`.
+
+`--goals f` takes a JSON file `{ "synthetic": …, "goals": …, "constraints": … }`, with the same
+parts as in the export. It replaces the goals and constraints of the export. The data counts as
+made up only if both files say `synthetic: true`. So real goals with made-up history still need
+`--allow-real-data`. Without `--export`, `prepare` uses the sample.
+
+The files the agent reads are written compactly, to lower the cost. In its copy of the export a
+missing field means null. In `previous-plan.json` only week 1 has full rows; later rows are arrays
+in the order of `row_fields`.
+
+## Readiness, not dates
+
+The bot does not move you to a harder skill position. So the agent may only propose positions you
+can train from week 1. It progresses seconds or reps within each, and writes the next position and
+a measurable gate in the proposal's `next_step` and in the row notes. You decide when you pass the
+gate. For HSPU it names only a step you can do today, and uses a "current step" phrase for harder
+work.
 
 ## Cost
 
@@ -57,19 +84,34 @@ repo is public.
 Every run, also with made-up history, uploads the current plan from `seed/` (it is already public)
 without its site address.
 
-There is no tool yet that builds an export from the database. The format is in
-`src/plan-agent/export-schema.ts`.
+There is no tool yet that builds an export from the database.
 
 ## Checker result
 
 - `fail`: there is at least one error.
 - `needs_review`: no errors, but some items need your yes (for example "current HSPU step" rows,
-  max-rep tests, a new exercise).
+  max-rep tests, a new exercise, a volume drop).
 - `pass`: nothing to review.
 
+Checks on top of the plan import:
+
+| Code | Kind | Meaning |
+|---|---|---|
+| `day_focus_missing` | error | Outside Test weeks, a templated day has no row with a `must_have` tag. |
+| `day_focus_other` | error | A day with `only` has a row with none of those tags, also in Test weeks. |
+| `hspu_step_back` | error | In a training week, a named HSPU step is below one of an earlier week. "Current step" rows are not compared. |
+| `proposal_next_step` | error | A new skill position has no `next_step`. |
+| `position_by_date` | error | A new skill position is not used in week 1. |
+| `volume_drop` | review | A training week has over 20% fewer hard sets than the last one. |
+
+The checker cannot know which position you can do today, so check that yourself.
+
+A training week is a week that is not Deload or Test. The report also prints sets per muscle group
+for each week.
+
 A new skill works as one exercise per position (for example tuck and advanced tuck front lever),
-because the only ladder is HSPU. The bot does not move you to the next position by itself, and the
-checker does not count timed holds as hard sets.
+because the only ladder is HSPU. The checker does not count timed holds as hard sets; it lists
+them apart.
 
 The checker reads the plan with the same code as the real plan import. It does not judge if the
 training is good, and it does not read `rationale.md`. That is your job.

@@ -11,13 +11,19 @@ import {
 } from "../../src/plan-agent/allowed.js";
 import { bundleChecker } from "../../src/plan-agent/bundle.js";
 import { isBlockingFlag } from "../../src/plan-agent/check-draft.js";
-import { trainingExportSchema } from "../../src/plan-agent/export-schema.js";
+import {
+  ConstraintsSchema,
+  GoalsFileSchema,
+  trainingExportSchema,
+  withGoals,
+} from "../../src/plan-agent/export-schema.js";
+import { prepareFiles } from "../../src/plan-agent/prepare.js";
 import { sampleExport } from "../../src/plan-agent/sample-history.js";
 import { summarize } from "../../src/plan-agent/summary.js";
 import { CATALOG_BY_SLUG, PLAN_NAME_MAP } from "../../src/plan-import/exercise-catalog.js";
 import { matchHspuPrefix } from "../../src/plan-import/hspu.js";
 import { parsePrescription } from "../../src/plan-import/parse-prescription.js";
-import { handMadeDraft, hspuLadder, seedContext, seedRaw } from "./fixtures.js";
+import { equipment, handMadeDraft, hspuLadder, seedContext, seedRaw } from "./fixtures.js";
 
 const schema = trainingExportSchema(hspuLadder);
 
@@ -40,6 +46,75 @@ describe("sample history", () => {
     expect(bad({ exercise: "moon_press" })).toBe(false);
     expect(bad({ hspu_step: "moon_step" })).toBe(false);
   });
+});
+
+describe("constraints", () => {
+  const c = sampleExport().constraints;
+  const ok = (change: object) => ConstraintsSchema.safeParse({ ...c, ...change }).success;
+
+  it("template and minimum are optional", () => {
+    const { week_template: _t, min_session_min: _m, ...old } = c;
+    expect(ConstraintsSchema.safeParse(old).success).toBe(true);
+  });
+
+  it("rejects a minimum over the maximum, and unknown days or tags", () => {
+    expect(ok({ min_session_min: c.max_session_min })).toBe(true);
+    expect(ok({ min_session_min: c.max_session_min + 1 })).toBe(false);
+    expect(ok({ week_template: { Saturday: { focus: "x", must_have: [] } } })).toBe(false);
+    expect(ok({ week_template: { Monday: { focus: "x", must_have: ["legs"] } } })).toBe(false);
+  });
+});
+
+describe("goals file", () => {
+  const data = sampleExport();
+  const file = {
+    synthetic: true,
+    goals: { primary: "Other", secondary: "", notes: "" },
+    constraints: { ...data.constraints, max_session_min: 45 },
+  };
+
+  it("replaces goals and constraints only", () => {
+    const out = withGoals(data, GoalsFileSchema.parse(file));
+    expect(out).toEqual({ ...data, goals: file.goals, constraints: file.constraints });
+    expect(GoalsFileSchema.safeParse({ ...file, sessions: [] }).success).toBe(false);
+  });
+
+  it.each([
+    [true, false],
+    [false, true],
+    [false, false],
+  ])("is not made up: export %s, goals %s", (export_, goals) => {
+    const out = withGoals({ ...data, synthetic: export_ }, { ...file, synthetic: goals });
+    expect(out.synthetic).toBe(false);
+  });
+});
+
+describe("prepared files", () => {
+  it("are smaller and lose nothing", async () => {
+    const data = sampleExport();
+    const { files } = await prepareFiles({ data, equipment, hspuLadder, previousPlan: seedRaw });
+    const read = (name: string) => JSON.parse(files.find((f) => f.name === name)?.content ?? "");
+
+    const sets = data.sessions[0]?.sets ?? [];
+    const short = read("export.json").sessions[0].sets;
+    expect(Object.keys(short[0]).length).toBeLessThan(Object.keys(sets[0] ?? {}).length);
+    expect(short.map((s: object) => ({ ...sets[0], ...s }))).toHaveLength(sets.length);
+    expect(schema.parse(data)).toEqual(data);
+
+    const { source_url: _u, extraction_notes: _n, ...seed } = JSON.parse(seedRaw);
+    const { row_fields, weeks, ...head } = read("previous-plan.json");
+    const [first, ...later] = weeks;
+    const rows = (list: unknown[][]) =>
+      list.map((values) =>
+        Object.fromEntries(
+          (row_fields as string[]).flatMap((f, i) => (values[i] === null ? [] : [[f, values[i]]])),
+        ),
+      );
+    for (const week of later) {
+      for (const day of Object.keys(week.days)) week.days[day] = rows(week.days[day]);
+    }
+    expect({ ...head, weeks: [first, ...later] }).toEqual(seed);
+  }, 30_000);
 });
 
 describe("summary", () => {

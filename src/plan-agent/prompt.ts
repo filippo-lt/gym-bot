@@ -13,27 +13,46 @@ Work in the sandbox. You have no network and need none.`;
 export const TASK = `Draft the next 12-week training plan.
 
 Files in ${INPUT_DIR} (read-only; if the folder is not there, look under /mnt/session/uploads):
-- export.json: goals, constraints and the logged history
+- export.json: goals, constraints and the logged history (a missing field means null)
 - summary.json: numbers computed from the history. Use these; do not compute your own.
-- previous-plan.json: the last block, and the format your plan must have
+- previous-plan.json: the last block. Week 1 shows the format your plan must have. In later
+  weeks each row is an array in the order of row_fields (to save space; do not write rows so).
 - allowed.json: the only exercise names, values and prescription forms you may use
-- context.json: the input of the checker
-- check.mjs: the checker. Never edit or replace it.
+- context.json: the input of the checker. Do not open it: its constraints are in export.json.
+- check.mjs: the checker. Run it, but never open, edit or replace it.
+
+Constraints in export.json that may be there:
+- week_template: the focus of each day; it wins over previous-plan.json. Outside the Test week a
+  day needs a row for every must_have tag. With "only", every row on that day has one of those
+  tags. The tags of each plan_name are in allowed.json.
+- min_session_min: aim for at least this many minutes on each training day (not the class day,
+  not the Test week).
+
+Skills depend on readiness, not on the date: the app does not move the lifter to a harder position.
+Propose only positions the lifter can train from week 1, and progress seconds or reps within each.
+Put the next position and a measurable gate (e.g. "all sets at 12s clean in 2 sessions in a row")
+in next_step and in the note of its rows. Never schedule a harder position by week number. For
+HSPU, name only a step the lifter can do today; for harder work use a current-step phrase.
 
 Steps:
-1. Read the files.
+1. Read the files (all but context.json and check.mjs).
 2. Design the block from the history and the goals.
 3. Write a Python or Node script that generates the plan JSON. Do not type the rows by hand.
 4. Run: node ${INPUT_DIR}/check.mjs ${OUTPUT_DIR}/plan.json ${INPUT_DIR}/context.json
    (add ${OUTPUT_DIR}/new-exercises.json as a third argument if you wrote it)
 5. Fix your script until there are no errors. Keep review items to the few that are deliberate.
+6. Before you finish, check your work against the rubric once: every review item is explained in
+   rationale.md (each volume_drop too), and its volume numbers are copied from the checker output.
 
 Write to ${OUTPUT_DIR}:
 - plan.json: title, start_date, duration_weeks, weeks[{week, phase, days{Monday..Friday}}]
-- rationale.md: short. What changes from the last block and why. Cite numbers only from summary.json.
+- rationale.md: under 400 words (check with wc -w before you finish). What changes from the last
+  block and why. Group review items by code. History numbers only from summary.json or the goals.
 - new-exercises.json: only if an exercise you truly need is not in allowed.json. An array of
   {plan_name, reason, tags, exercise: {slug, name, aliases, muscle_group, type, load_basis,
-  equipment_slug, is_main_lift}}.
+  equipment_slug, is_main_lift}, next_step: {position, when}}.
+  next_step is required for a skill position (tag skill_strength or skill_practice, type timed or
+  bodyweight_reps): position up to 40 characters, when up to 80.
   The only skill ladder is HSPU, so never use type skill_ladder. For a new skill with several
   positions, propose each position as its own exercise: type timed for holds, bodyweight_reps for
   reps. Its prescription holds only sets × seconds (e.g. "4 × 8–12s") or sets × reps, never the
@@ -55,8 +74,11 @@ export const RUBRIC = `# Training plan draft
 - Exercises that stalled in summary.json get a concrete change, named in rationale.md.
 - Volume and intensity progress across training weeks and drop in Deload weeks.
 - The plan respects constraints in export.json, including avoided exercises and session length.
+- If constraints has week_template, each day follows its focus.
+- No harder skill position is scheduled by week number. A new skill position has its next position
+  and a measurable gate in next_step and in the note of its rows.
 
 ## Rationale
 - ${OUTPUT_DIR}/rationale.md exists and is under 500 words.
 - It says what changes from previous-plan.json and why.
-- Every number about the lifter's history appears in summary.json.`;
+- Every number about the lifter's history appears in summary.json or in the goals in export.json.`;
