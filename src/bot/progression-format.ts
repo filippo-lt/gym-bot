@@ -151,7 +151,7 @@ export function levelLines(
     );
   } else {
     lines.push(
-      `🔴 RED day${why ? ` (${why})` : ""}: only pull-up, HSPU, handstand at easy volume, plus mobility.`,
+      `🔴 RED day${why ? ` (${why})` : ""}: only skills (pull-up, HSPU, front lever, handstand) at easy volume, plus mobility.`,
     );
   }
   if (opts.classAdvice) lines.push("Go easy in class tonight, or skip it.");

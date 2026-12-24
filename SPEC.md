@@ -225,7 +225,7 @@ Level formula (exact):
 - **The level is computed once, at the start of the session** (first log of the day, or `/today` after 05:00) and frozen for that session. Drift during a session affects the **next** session only.
 - Heavy Thursday is **not** a readiness signal (Friday rules already handle it — no double counting).
 - YELLOW and RED sessions are excluded from drift; only RED is excluded from e1RM.
-- "Easy volume" under RED = 2 sets at RIR 3–4, never more sets than planned (a front lever hold shows these sets of the planned hold). RED on Thursday: the morning message says "go easy in class or skip it".
+- "Easy volume" under RED = 2 sets at RIR 3–4, never more sets than planned (a front lever hold shows these sets of the planned hold). No pull-up max test on a RED day, except the test week, which keeps the plan's text. RED on Thursday: the morning message says "go easy in class or skip it".
 
 Actions are rule-based, following the plan's priority order:
 

@@ -99,6 +99,7 @@ function shown(adj: AdjustedItem) {
   const t = adj.target;
   const view = {
     tags: t.tags,
+    modifiers: t.modifiers,
     setsMin: t.setsMin,
     setsMax: t.setsMax,
     repsMin: t.repsMin,
@@ -246,6 +247,46 @@ describe("RED", () => {
     const one = run(pull(1), { frozenLevel: "RED", heavyGroups: ["pull"] });
     expect(one.head).toBe("1 × 2");
     expect(one.friday).toBe("reduced to 1 × 2 (why) — or skip");
+  });
+});
+
+describe("RED and deload pull-up and HSPU", () => {
+  const hspu = item(["skill_strength", "vertical_press"], { ...sets(4), exerciseIds: [3] });
+
+  it("RED: 2 sets at most, and no max test first", () => {
+    const { adj, head } = run(pull(4, { exerciseIds: [1], modifiers: [] }), {
+      frozenLevel: "RED",
+    });
+    expect(adj.pullup?.maxTestFirst).toBe(false);
+    expect(adj.suggestion?.labels).not.toContain("max_test_first");
+    expect(adj.suggestion?.sets).toBe(2);
+    expect(head).toMatch(/^2 × /);
+    expect(run(hspu, { frozenLevel: "RED" }).head).toBe("2 × 5");
+  });
+
+  it("GREEN still asks for the max test", () => {
+    const { adj } = run(pull(4, { exerciseIds: [1], modifiers: [] }));
+    expect(adj.pullup?.maxTestFirst).toBe(true);
+  });
+
+  it("RED test week keeps the plan's text", () => {
+    const test = pull(2, {
+      exerciseIds: [1],
+      modifiers: ["test"],
+      isTest: true,
+      repsMin: null,
+      repsMax: null,
+    });
+    expect(run(test, { frozenLevel: "RED", isTest: true, weekday: "tue" }).head).toBe("plan text");
+  });
+
+  it("deload Friday after a heavy pull class: 1 set", () => {
+    const { adj, head } = run(pull(3, { exerciseIds: [1], isDeload: true }), {
+      isDeload: true,
+      heavyGroups: ["pull"],
+    });
+    expect(adj.suggestion?.sets).toBe(1);
+    expect(head).toBe("1 × 2");
   });
 });
 

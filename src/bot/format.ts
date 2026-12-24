@@ -202,8 +202,10 @@ export function advisedPrescription(item: SessionItem, adv: AdviceItem): string 
   if (!sug && adv.friday?.kind === "reduce" && adv.friday.holdS !== undefined) {
     return `${adv.friday.sets} × ${adv.friday.holdS}s${sideSuffix(item)}`;
   }
+  // A test keeps the plan's wording, also on a RED day.
+  const easy = adv.easy && !item.modifiers.includes("test");
   // A timed item cut to fewer sets (deload Friday, RED day) keeps its planned hold.
-  const cut = adv.friday?.kind === "deload_reduce" || adv.easy;
+  const cut = adv.friday?.kind === "deload_reduce" || easy;
   const sets = adv.prescription?.sets;
   const min = item.repsMin == null && item.setsMin != null ? item.durationSMin : null;
   if (!sug && cut && sets != null && min != null) {
@@ -218,7 +220,7 @@ export function advisedPrescription(item: SessionItem, adv: AdviceItem): string 
   if (p && p.sets != null && p.repsMin != null && p.repsMax != null && sug) {
     return `${p.sets} × ${range(p.repsMin, p.repsMax)}${sideSuffix(item)}`;
   }
-  if ((adv.friday || adv.easy) && p && p.sets != null && p.repsMin != null && p.repsMax != null) {
+  if ((adv.friday || easy) && p && p.sets != null && p.repsMin != null && p.repsMax != null) {
     return `${p.sets} × ${range(p.repsMin, p.repsMax)}${sideSuffix(item)}`;
   }
   return prescription(item);
@@ -273,6 +275,7 @@ function advisedLines(item: SessionItem, n: number, adv: AdviceItem, c: AdvisedC
     if (adv.friday.holdS === undefined) line += " · RIR 3–4";
   } else if (
     adv.easy &&
+    !item.modifiers.includes("test") &&
     !adv.hspu &&
     !rawOnlyItem(item) &&
     adv.prescription?.repsMin != null &&

@@ -395,11 +395,12 @@ export function planSession(input: SessionInput, opts: PlanOptions = {}): Adjust
         const lastBwMax = gate.lastBwMax;
         const pp = pullupPlan(gate, eff, lastBwMax);
         let plan = pp;
-        // A reduced Friday decides sets x reps, also over the fallback volume, and drops the max test.
+        // A reduced Friday decides sets x reps, also over the fallback volume.
         if (fri?.kind === "reduce" && fri.reps !== null) {
           plan = { ...plan, sets: fri.sets, repsMin: fri.reps, repsMax: fri.reps };
         } else if (fri?.kind === "deload_reduce") plan = { ...plan, sets: fri.sets };
-        if (friReduced && plan.maxTestFirst) {
+        // No maximum effort on a reduced Friday or a RED day.
+        if ((friReduced || rdy?.easy) && plan.maxTestFirst) {
           const labels = plan.labels.filter((l) => l !== "max_test_first");
           plan = { ...plan, maxTestFirst: false, labels };
         }
