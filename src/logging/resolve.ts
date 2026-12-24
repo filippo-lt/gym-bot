@@ -65,8 +65,8 @@ import { checkConflicts, checkKeys, usedKeys } from "./validate.js";
 export const MAX_CANDIDATES = 6;
 /** Slots kept for fuzzy matches when today's session already fills the list. */
 const RESERVED_FUZZY = 3;
-/** A different exercise must score at least this much (and twice the slug's) to contradict a slug. */
-const RIVAL_MIN_SCORE = 5;
+/** A different exercise must score at least this much (and more than the slug's) to contradict a slug. */
+const RIVAL_MIN_SCORE = 4;
 /** A given slug needs at least this fuzzy score against the user's words ("pullups" = 1.5). */
 export const SLUG_FIT_FLOOR = 1.5;
 
@@ -129,7 +129,8 @@ export function rankCandidates(
     .filter((c) => !todaySlugs.has(c.slug))
     .map((c) => ({ c, score: fuzzyScore(said, c) }))
     .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || a.c.name.localeCompare(b.c.name))
+    // Ties keep the catalog's order, which lists skill positions from easy to hard.
+    .sort((a, b) => b.score - a.score)
     .map((x) => ({ slug: x.c.slug, name: x.c.name }));
   const todayRoom = max - Math.min(RESERVED_FUZZY, fuzzy.length);
   const out = today.slice(0, todayRoom);
@@ -175,7 +176,7 @@ export function judgeGivenSlug(
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score);
   const top = rivals[0];
-  const outranked = top !== undefined && top.score >= RIVAL_MIN_SCORE && own * 2 < top.score;
+  const outranked = top !== undefined && top.score >= RIVAL_MIN_SCORE && own < top.score;
   if (own >= SLUG_FIT_FLOOR && !outranked) return { kind: "ok", slug: given.slug };
   return { kind: "clarify", candidates: [given, ...rivals.slice(0, 3).map((r) => r.c)].map(cand) };
 }

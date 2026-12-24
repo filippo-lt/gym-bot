@@ -316,12 +316,14 @@ describe("getAlternativeFacts", () => {
     ]);
     expect(pull?.samePatternInCatalog).toEqual([]);
 
-    // An OR option never pulls the other option's pattern in via its own item.
+    // The other option of an OR item counts: same muscle group and movement.
     const hack = await getAlternativeFacts(db, { id: await exId(sql, "hack_squat") }, "2026-09-28");
-    expect(hack?.samePatternInCatalog).toEqual([]);
+    expect(hack?.samePatternInCatalog.map((e) => e.slug)).toEqual(["squat"]);
   });
 
   it("same-pattern exercises come from the version effective today", async () => {
+    // Not a catalog slug: only the plan's items can bring it in.
+    await sql`update exercises set slug = 'my_row' where slug = 'ring_row'`;
     await sql`insert into plan_versions (plan_id, version, effective_from, reason, source_hash, resolved_hash)
       select plan_id, 2, '2026-09-29', 'empty', source_hash, resolved_hash from plan_versions where version = 1`;
     const f = await getAlternativeFacts(db, { id: await exId(sql, "cable_row") }, "2026-10-01");

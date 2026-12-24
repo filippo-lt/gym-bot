@@ -129,7 +129,7 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 - **Accessories (not main lifts):** simpler rule with per-set reps and the last-set RIR only. All sets hit `reps_max` and last-set RIR ≥ `rir_min` → +1 step. Any set below `reps_min`, or last-set RIR 0 in 2 sessions in a row → −1 step. Otherwise keep.
 
 **RIR targets** (`rir_min`/`rir_max` on each planned item; **never parsed from notes**)
-- **Main lifts are an explicit list** (`is_main_lift`): pull-up, OHP, bench press, squat / hack squat, Romanian deadlift — RIR 1–2, including pull-up. Everything else weighted: 1–3 (my addition, not in the plan).
+- **Main lifts are an explicit list** (`is_main_lift`): pull-up, OHP, bench press, squat / hack squat, Romanian deadlift, and from the exercise list deadlift, front squat, DB bench press, DB shoulder press — RIR 1–2, including pull-up. Everything else weighted: 1–3 (my addition, not in the plan).
 - Deload items and any item marked "easy" / "light": 3–4 at `reps_min`.
 - Friday heavy-Thursday reductions: 2 × `reps_min` at RIR 3–4.
 - Test items: RIR 0–1 allowed, no load math. Outside tests, pull-up / HSPU never below 1.
@@ -165,6 +165,10 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 - If Thursday wasn't reported yet, the Friday morning message asks first, then shows the session.
 
 **Short on time:** hide `Low` items, flag `Medium` as optional.
+
+**Exercise list.** The catalog in code holds the first plan's exercises plus about 80 more; `pnpm exercises:seed` adds the missing ones to the database (it never changes an existing row). Alternatives are searched over all of them: same movement pattern, else same muscle group.
+
+**Front lever.** One `timed` exercise per position: tuck → advanced tuck → one-leg → straddle → full. The gate to the next one is every set at 15 / 12 / 10 / 8 s in good form (not logged), in 2 sessions in a row. I decide when to move; the bot does not schedule it.
 
 ### 5.3 Logging
 - I log after each exercise, usually by voice.
@@ -283,7 +287,7 @@ Chat is the main interface; commands are fast shortcuts and a fallback when pars
 | `/readiness` | How I feel today (😴 / 🙂 / 💪) → adjusted session |
 | `/memory` | What the bot knows about me; delete items |
 | `/history <exercise>` | Last sessions for an exercise |
-| `/chart <exercise>` | Progress chart as an image; `/chart volume` = weekly sets per muscle group; `/chart` alone shows buttons |
+| `/chart <exercise>` | Progress chart as an image; `/chart volume` = weekly sets per muscle group; `/chart` alone shows buttons (main lifts with logged data) |
 | `/plan` | Plan overview: week, phase, what's coming next |
 | `/export` | Send me a JSON + CSV backup of all data (also sent automatically every Sunday — Supabase free has no point-in-time restore) |
 | `/help` | List of commands and example phrases |

@@ -19,6 +19,7 @@ pnpm db:generate           # drizzle-kit: schema change → new SQL in drizzle/
 pnpm db:migrate            # needs MIGRATION_DATABASE_URL (Supabase session pooler, 5432); no fallback
 pnpm plan:parse [--plan <file>] [--overrides <file>]  # plan JSON → seed/plan.parsed.json + seed/review/plan-review.{md,csv}; another plan file writes seed/<name>.parsed.json + seed/review/<name>-review.{md,csv}
 pnpm plan:seed [--dry-run] [--plan <file>] [--overrides <file>] # refuses while any open issue remains
+pnpm exercises:seed [--dry-run] # adds the catalog's missing exercises and equipment; insert only, never changes a row
 pnpm plan:agent sample|prepare|check <plan.json>  # offline; `run` calls the API and costs money (docs/PLAN-AGENT.md)
 pnpm check:setup           # env + DB + Telegram getMe + Anthropic ping
 pnpm backup                # read-only: JSON + CSV zip of DATABASE_URL into backups/ (git-ignored)
@@ -39,7 +40,7 @@ Scripts load `.env.local`, then `.env`, via `scripts/load-env.ts`. Production co
 `seed/hybrid-strength-plan.json` → `buildPlan` → `applyOverrides` → review file → (user OK) → `seedPlan` (`src/db/seed-plan.ts`).
 
 - `types.ts` is the contract shared by the parser and the seeder.
-- `exercise-catalog.ts` is hand-curated. It maps each of the 35 plan names to canonical exercise slugs and tags. Pull-up variants collapse to one exercise. **OR items are a whitelist (`OR_PLAN_NAMES`)**, so a slash in a prescription is not an OR.
+- `exercise-catalog.ts` is hand-curated. It maps each of the 35 plan names to canonical exercise slugs and tags. `CATALOG` = those 32 exercises first (unchanged: the seeded `resolved_hash` depends on them), then `LIBRARY` (`exercise-library.ts`), whose plan name is the exercise name. The library never uses `bodyweight_plus` (the engine reads it as THE pull-up). Pull-up variants collapse to one exercise. **OR items are a whitelist (`OR_PLAN_NAMES`)**, so a slash in a prescription is not an OR.
 - `parse-prescription.ts` never guesses. Anything it can't parse becomes a flag. `rir.ts` derives RIR from rules (main lift / deload / easy / test), **never from notes**.
 - Human decisions live in data, not code:
   - `seed/plan-overrides.json`: per-item field fixes plus `resolve` flags, and `exercises` acknowledgements.
@@ -49,6 +50,9 @@ Scripts load `.env.local`, then `.env`, via `scripts/load-env.ts`. Production co
   - Same `resolved_hash` → no-op.
   - Changed plan content → `SeedConflictError`. Later plan changes must become a new plan version (M7).
   - Equipment values can be re-seeded freely.
+- `seedPlan` writes only the exercises a plan uses. `seedExercises` (`src/db/seed-exercises.ts`, `pnpm exercises:seed`) adds the rest: one transaction, insert only, and an exercise whose name or alias is already taken is skipped and reported (two rows with one name would split its history).
+- **Front lever** is one `timed` exercise per position, not a ladder. `FRONT_LEVER_STEPS` holds the order and gates as data; the bot never moves the lifter.
+- `get_alternatives` (`src/queries/alternatives.ts`) looks at every exercise in the database: shared movement tag (current plan or catalog), else same muscle group; a front lever position only offers the other `skill_strength` back exercises.
 
 ### Text logging (M3, `src/ai/`, `src/logging/`, `src/bot/`)
 

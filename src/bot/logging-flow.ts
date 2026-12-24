@@ -75,6 +75,7 @@ import {
   type SpeechToText,
   STT_TIMEOUT_MS,
   sttVocabularyPrompt,
+  vocabularyNames,
 } from "../stt/stt.js";
 import { type CallbackAction, cb, parseCallback } from "./callbacks.js";
 import { trySendFallback } from "./chart-fallback.js";
@@ -939,7 +940,7 @@ export function createFlow(deps: FlowDeps): Flow {
       transcript = (
         await sttConfig.stt.transcribe(audio, {
           filename: "voice.ogg",
-          prompt: sttVocabularyPrompt(staticBlock.catalog.map((e) => e.name)),
+          prompt: sttVocabularyPrompt(vocabularyNames(staticBlock.catalog)),
           signal: AbortSignal.timeout(clampTimeout(STT_TIMEOUT_MS)),
         })
       ).trim();

@@ -2,7 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { Bot, type Context, InputFile, type Transformer } from "grammy";
 import type { UserFromGetMe } from "grammy/types";
 import type { ChartRequest, ChartResult } from "../charts/index.js";
-import { exercises } from "../db/schema/index.js";
+import { exercises, logGroups } from "../db/schema/index.js";
 import type { Db } from "../db/seed-plan.js";
 import { trainingDate } from "../domain/calendar.js";
 import { parseDayArg } from "../domain/day-ref.js";
@@ -107,8 +107,9 @@ export function createBot(deps: BotDeps): Bot {
     charts.mainLifts ??
     ((db: Db) =>
       db
-        .select({ id: exercises.id, name: exercises.name })
+        .selectDistinct({ id: exercises.id, name: exercises.name })
         .from(exercises)
+        .innerJoin(logGroups, eq(logGroups.exerciseId, exercises.id))
         .where(eq(exercises.isMainLift, true))
         .orderBy(asc(exercises.id)));
   const html = { parse_mode: "HTML" as const };

@@ -141,7 +141,7 @@ The checker cannot know which position you can do today, so check that yourself.
 A training week is a week that is not Deload or Test. The report also prints sets per muscle group
 for each week.
 
-A new skill works as one exercise per position (for example tuck and advanced tuck front lever),
+A new skill works as one exercise per position (for example tuck and advanced tuck planche),
 because the only ladder is HSPU. The checker does not count timed holds as hard sets; it lists
 them apart.
 
