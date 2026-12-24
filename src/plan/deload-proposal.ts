@@ -5,7 +5,6 @@
 import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
 import { writeLedger } from "../db/schema/agent.js";
 import { weeklyMetrics } from "../db/schema/log.js";
-import { plans } from "../db/schema/plan.js";
 import { proposals, readinessLogs } from "../db/schema/progression.js";
 import type { Q } from "../logging/db.js";
 import { addDays } from "../plan-import/build-plan.js";
@@ -13,7 +12,7 @@ import { RECOVERY_METRIC } from "../progression/load-history.js";
 import { type DeloadTrigger, RECOVERY_LOW_MAX } from "../progression/readiness.js";
 import { refreshUserState } from "../progression/store.js";
 import { insertDeload } from "./deload.js";
-import { loadVersionIndex } from "./effective.js";
+import { loadVersionIndex, type VersionIndex } from "./effective.js";
 import type { DroppedOverride } from "./override-repoint.js";
 import type { PlanChangeResult } from "./swap-execute.js";
 import type { PlanContent, WeekSpec } from "./types.js";
@@ -72,11 +71,23 @@ export function deloadPreview(content: PlanContent, insertAt: number): DeloadPre
 
 type ProposalRow = typeof proposals.$inferSelect;
 
+/** A deload that makes the plan longer must not push its end into the next plan. */
+function runsIntoNextPlan(
+  index: VersionIndex,
+  planId: number,
+  content: PlanContent,
+  preview: DeloadPreview,
+): boolean {
+  const next = index.nextPlanAfter(planId);
+  return !!next && preview.newWeeks > content.weeks.length && preview.endDate >= next.startDate;
+}
+
 /**
  * The trigger was off after `p` was created: a frozen session level that is not RED, or a weekly
- * recovery score above the low threshold for the proposal's week or later (weekly rows carry no timestamp).
+ * recovery score of the same plan above the low threshold for the proposal's week or later (weekly rows carry no
+ * timestamp).
  */
-async function triggerResetSince(q: Q, p: ProposalRow): Promise<boolean> {
+async function triggerResetSince(q: Q, p: ProposalRow, planId: number): Promise<boolean> {
   const [lvl] = await q
     .select({ id: readinessLogs.id })
     .from(readinessLogs)
@@ -95,6 +106,7 @@ async function triggerResetSince(q: Q, p: ProposalRow): Promise<boolean> {
     .from(weeklyMetrics)
     .where(
       and(
+        eq(weeklyMetrics.planId, planId),
         eq(weeklyMetrics.metric, RECOVERY_METRIC),
         gt(weeklyMetrics.valueNum, RECOVERY_LOW_MAX),
         sql`${weeklyMetrics.planWeek} >= ${week}`,
@@ -132,20 +144,23 @@ export async function ensureDeloadProposal(
   const index = await loadVersionIndex(db);
   const week = index.weekOf(today);
   if (!week) return null;
-  const [plan] = await db.select({ id: plans.id }).from(plans).orderBy(desc(plans.id)).limit(1);
-  if (!plan) return null;
-  const latest = await loadLatestContent(db, plan.id);
+  const { planId } = week;
+  const latest = await loadLatestContent(db, planId);
   const insertAt = week.week + 1;
   const preview = deloadPreview(latest.content, insertAt);
   if (!preview || preview.mondayDate <= today) return null;
+  if (runsIntoNextPlan(index, planId, latest.content, preview)) return null;
 
-  const [last] = await db
+  // Offers made for another plan never block this one.
+  const past = await db
     .select()
     .from(proposals)
     .where(eq(proposals.kind, "earlier_deload"))
-    .orderBy(desc(proposals.id))
-    .limit(1);
-  if (last && !(await triggerResetSince(db, last))) {
+    .orderBy(desc(proposals.id));
+  const last = past.find(
+    (p) => index.versionFor((p.payload as DeloadPayload).mondayDate)?.planId === planId,
+  );
+  if (last && !(await triggerResetSince(db, last, planId))) {
     if (last.status !== "open") return null;
     const p = last.payload as DeloadPayload;
     const open = deloadPreview(latest.content, p.insertAt);
@@ -211,25 +226,30 @@ export async function applyDeloadProposal(
     await close("expired");
     return { ok: false, reason: "closed", reply: CLOSED };
   }
-  const [plan] = await tx.select({ id: plans.id }).from(plans).orderBy(desc(plans.id)).limit(1);
-  if (!plan) {
+  const index = await loadVersionIndex(tx);
+  const planId = index.versionFor(p.mondayDate)?.planId;
+  if (planId === undefined) {
     await close("expired");
     return { ok: false, reason: "closed", reply: CLOSED };
   }
-  const latest = await loadLatestContent(tx, plan.id);
+  const latest = await loadLatestContent(tx, planId);
   if (latest.versionId !== p.versionId) {
     await close("expired");
     return { ok: false, reason: "closed", reply: CLOSED };
   }
   const preview = deloadPreview(latest.content, p.insertAt);
-  if (!preview || preview.mondayDate !== p.mondayDate) {
+  if (
+    !preview ||
+    preview.mondayDate !== p.mondayDate ||
+    runsIntoNextPlan(index, planId, latest.content, preview)
+  ) {
     await close("expired");
     return { ok: false, reason: "closed", reply: CLOSED };
   }
 
   const out = insertDeload(latest.content, p.insertAt);
   const created = await createVersion(tx, {
-    planId: plan.id,
+    planId,
     baseVersionId: latest.versionId,
     content: out.content,
     effectiveFrom: p.mondayDate,

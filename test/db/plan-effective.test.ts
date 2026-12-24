@@ -213,7 +213,7 @@ describe("planDayOn", () => {
     expect(idx.versionFor("2020-01-01")?.version).toBe(1);
     expect(idx.weekOf("2026-10-20")).toMatchObject({ week: 4, versionId: v2 });
     expect(idx.weekOf("2030-01-01")).toBeNull();
-    expect(idx.fridayOf(4, "2026-10-20")).toBe("2026-10-23");
+    expect(idx.fridayOf(planId, 4, "2026-10-20")).toBe("2026-10-23");
   });
 
   it("a deload insert makes 13 weeks", async () => {
@@ -240,7 +240,7 @@ describe("planDayOn", () => {
     // a date before the insert still renders under v1
     expect((await versionOn(db, "2026-10-26"))?.weeks).toBe(12);
     const idx = await loadVersionIndex(db);
-    expect(idx.fridayOf(13, "2026-12-21")).toBe("2026-12-25");
+    expect(idx.fridayOf(planId, 13, "2026-12-21")).toBe("2026-12-25");
   });
 
   it("planDaysBetween returns every date", async () => {

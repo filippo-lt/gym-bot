@@ -17,8 +17,8 @@ pnpm exec vitest run --project unit test/plan-import/rules.test.ts   # single fi
 pnpm exec vitest run --project unit -t "RIR"                         # by test name
 pnpm db:generate           # drizzle-kit: schema change → new SQL in drizzle/
 pnpm db:migrate            # needs MIGRATION_DATABASE_URL (Supabase session pooler, 5432); no fallback
-pnpm plan:parse            # plan JSON → seed/plan.parsed.json + seed/review/plan-review.{md,csv}
-pnpm plan:seed [--dry-run] # refuses while any open issue remains
+pnpm plan:parse [--plan <file>] [--overrides <file>]  # plan JSON → seed/plan.parsed.json + seed/review/plan-review.{md,csv}; another plan file writes seed/<name>.parsed.json + seed/review/<name>-review.{md,csv}
+pnpm plan:seed [--dry-run] [--plan <file>] [--overrides <file>] # refuses while any open issue remains
 pnpm check:setup           # env + DB + Telegram getMe + Anthropic ping
 pnpm backup                # read-only: JSON + CSV zip of DATABASE_URL into backups/ (git-ignored)
 pnpm backup:restore <file> [--dry-run] [--allow-remote]   # needs RESTORE_DATABASE_URL; empty, migrated target only
@@ -76,7 +76,8 @@ Scripts load `.env.local`, then `.env`, via `scripts/load-env.ts`. Production co
 
 ### Plan versions and swaps (M7, `src/plan/`)
 
-- **Versions are full copies.** `plan_versions` (+ `planned_items`, `planned_item_options`, `plan_weeks`) is copied whole for each change (`createVersion`, `versions.ts`); nothing is edited in place. Lookup rule: the highest `version` of the newest plan with `effective_from <= date`, else the lowest version. The week count is the number of `plan_weeks` rows of a version (no stored column).
+- **Versions are full copies.** `plan_versions` (+ `planned_items`, `planned_item_options`, `plan_weeks`) is copied whole for each change (`createVersion`, `versions.ts`); nothing is edited in place.
+- **Several plans.** `effective.ts` alone decides which plan owns a date (no reader orders `plans` or picks one; only the write-time guards of the seeder and the history import compare start dates): the plan with the latest `start_date <= date`, while the date is inside its weeks; after them, the next plan (as `before_start`), else finished; before the first plan, the first one. Within a plan, the highest `version` with `effective_from <= date`, else the lowest. Questions about the past ("week 5", volume chart) use `startedVersionFor` (no gap rule). `weekly_metrics` is per plan (`plan_id`); day titles come from `plans.day_focus` (NULL = `DAY_FOCUS`). Swaps and the deload change only the plan that owns the reference date. `seedPlan` refuses a new plan that doesn't start on a Monday after every other plan and after everything logged. The week count is the number of `plan_weeks` rows of a version (no stored column).
 - **`planDayOn(db, date)` (`effective.ts`) is the one reader of the plan for a date.** It picks the version and applies `session_overrides`. Don't query `planned_items` directly for a date. `loadVersionIndex` + `planDayFromIndex` are the same thing for many dates. History is never touched: logs, suggestions and `session_items` keep the item and version they were made with.
 - **A lasting change has `effective_from >= tomorrow`** (Rome, 03:00 boundary), recomputed at ✅, not at card time. The deload insert starts next Monday.
 - **Swaps** (`swap_exercise` tool, `/swap`): `swap-stage.ts` resolves the request. A missing scope → `sw:<pendingId>:t|r` question; "Rest of plan" on an exercise that sits on more than one weekday → `sw:<pendingId>:d|a` question; then a confirm card (`plan_change`). ✅ runs `executeSwap` (`swap-execute.ts`, one transaction, `write_ledger` key `p:<pendingId>`). Only today → a `session_overrides` row (one-off, no new version); rest of plan → a new version. The reply has an Undo button (`undoPlanChange`, `undo.ts`) that works only until the change is used (no logs, suggestions or session items on it).

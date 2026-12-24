@@ -336,6 +336,7 @@ describe("query commands", () => {
     nextDeload: { week: 8, startDate: "2026-11-16" },
     nextTrainingDay: { date: "2026-10-26", weekday: "mon", focus: "Pull + hinge" },
     changes: [],
+    nextPlan: null,
   };
 
   function reads(lookup: Awaited<ReturnType<NonNullable<BotDeps["reads"]>["lookupExercise"]>>) {

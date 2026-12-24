@@ -398,6 +398,10 @@ export function formatFinished(): string {
   return "The plan is finished.";
 }
 
+export function formatFinishedWithNext(startDate: string): string {
+  return `${formatFinished()} The next one starts on ${day(startDate, "ccc d LLL")}.`;
+}
+
 export function formatSession(
   session: Session,
   advice?: SessionAdvice | null,

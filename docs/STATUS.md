@@ -4,6 +4,10 @@ Where GymBot stands, what is still open, and what comes next. Update this file a
 
 _Last updated: 19 Oct 2026 (M6–M9 live-tested in Telegram Web on Mon 19 Oct; fixes for what it found are in a PR to `dev`, not deployed yet)._
 
+## Two plans (24 Dec 2026): in a PR, not deployed
+
+Several plans can now live in one database (design: `docs/superpowers/specs/2026-12-24-two-plans-design.md`). The next plan starts Mon 11 Jan 2027; its content is not written yet. **Migration `0008` must be applied before deploying** (`pnpm db:migrate`; it backfills `weekly_metrics.plan_id` with the first plan). The old history import script stops working against the migrated database until the new code is used.
+
 ## Milestones (SPEC §8)
 
 | # | Milestone | State | PRs |

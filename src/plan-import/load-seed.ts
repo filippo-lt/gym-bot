@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import type { Equipment, HspuStep, PlanOverrides } from "./types.js";
+import type { DayFocus, Equipment, HspuStep, PlanOverrides } from "./types.js";
 
 const EquipmentSchema = z.array(
   z.object({
@@ -34,6 +34,26 @@ const OverridesSchema = z.object({
 
 export function readPlanFile(path: string): string {
   return readFileSync(path, "utf8");
+}
+
+const DayFocusSchema = z.object({
+  day_focus: z
+    .strictObject({
+      Monday: z.string().optional(),
+      Tuesday: z.string().optional(),
+      Wednesday: z.string().optional(),
+      Thursday: z.string().optional(),
+      Friday: z.string().optional(),
+    })
+    .optional(),
+});
+
+/** The plan file's `day_focus`, keyed by weekday; undefined when the file has none. */
+export function parseDayFocus(planFile: string): DayFocus | undefined {
+  const days = DayFocusSchema.parse(JSON.parse(planFile)).day_focus;
+  if (!days) return undefined;
+  const { Monday: mon, Tuesday: tue, Wednesday: wed, Thursday: thu, Friday: fri } = days;
+  return JSON.parse(JSON.stringify({ mon, tue, wed, thu, fri })) as DayFocus;
 }
 
 export function loadEquipment(path: string): Equipment[] {

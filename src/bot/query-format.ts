@@ -149,7 +149,7 @@ export function formatNext(
     case "rest":
       return "Rest day, nothing planned. Enjoy it. 😌";
     case "before_start":
-      return "The plan hasn't started yet. Try /plan.";
+      return `The plan starts on ${day(next.startDate, "ccc d LLL")}. Try /plan.`;
     case "finished":
       return formatFinished();
   }
@@ -184,6 +184,10 @@ export function formatPlan(o: PlanOverview): string {
   if (o.nextTrainingDay) {
     const d = o.nextTrainingDay;
     lines.push(`Next training day: ${day(d.date, "ccc d LLL")} — ${esc(d.focus)}`);
+  }
+  if (o.nextPlan) {
+    const { name, startDate } = o.nextPlan;
+    lines.push(`Next plan: ${esc(name)}, starts ${day(startDate, "ccc d LLL")}`);
   }
   if (o.changes.length) {
     lines.push("", "<b>Changes</b>");

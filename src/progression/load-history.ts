@@ -319,13 +319,17 @@ export async function loadGateEvents(
     ) ??
     [];
   const metricRows = await q
-    .select({ week: weeklyMetrics.planWeek, value: weeklyMetrics.valueNum })
+    .select({
+      planId: weeklyMetrics.planId,
+      week: weeklyMetrics.planWeek,
+      value: weeklyMetrics.valueNum,
+    })
     .from(weeklyMetrics)
     .where(eq(weeklyMetrics.metric, PULLUP_METRIC));
   const metrics = metricRows
     .filter((m) => m.value != null)
     .map((m) => ({
-      date: env.fridayOf(m.week, beforeDate ?? LATEST),
+      date: env.fridayOf(m.planId, m.week, beforeDate ?? LATEST),
       maxCleanReps: m.value as number,
     }))
     .filter((m) => beforeDate == null || m.date < beforeDate);
@@ -400,12 +404,16 @@ export async function loadReadinessSignals(
   }));
 
   const recovery = await q
-    .select({ week: weeklyMetrics.planWeek, value: weeklyMetrics.valueNum })
+    .select({
+      planId: weeklyMetrics.planId,
+      week: weeklyMetrics.planWeek,
+      value: weeklyMetrics.valueNum,
+    })
     .from(weeklyMetrics)
     .where(eq(weeklyMetrics.metric, RECOVERY_METRIC));
   for (const r of recovery) {
     if (r.value == null || r.value > RECOVERY_LOW_MAX) continue;
-    const friday = env.fridayOf(r.week, date);
+    const friday = env.fridayOf(r.planId, r.week, date);
     if (friday > date || friday < addDays(date, -SIGNAL_LOOKBACK_DAYS)) continue;
     out.push({ at: romeAt(friday, "20:00:00"), kind: "recovery_low" });
   }
@@ -439,6 +447,7 @@ async function lastTrainingBefore(q: Q, date: string): Promise<string | null> {
  * Same slot on earlier non-deload weeks (same weekday, sub item and identical option set). Each earlier date is read
  * through the version effective on that date, one-off overrides applied (M7), so a persistent swap starts a fresh
  * history instead of reading as missed sessions. Logged = a group on that day for the planned item or any option.
+ * Stops at the start of the date's own plan.
  */
 async function loadOccurrences(
   q: Q,
@@ -448,7 +457,9 @@ async function loadOccurrences(
 ): Promise<ItemOccurrence[]> {
   if (today.length === 0) return [];
   const dates: string[] = [];
-  for (let d = addDays(date, -7); env.weekOf(d); d = addDays(d, -7)) {
+  const planId = env.weekOf(date)?.planId;
+  if (planId === undefined) return [];
+  for (let d = addDays(date, -7); env.weekOf(d)?.planId === planId; d = addDays(d, -7)) {
     if (!env.weekOf(d)?.isDeload) dates.push(d);
   }
   const days = (await planDaysFromIndex(q, env, dates)).filter(

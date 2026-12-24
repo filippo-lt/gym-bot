@@ -29,7 +29,7 @@ import { trainingDate } from "../domain/calendar.js";
 import { dayName, parseDayArg } from "../domain/day-ref.js";
 import type { Db } from "../logging/db.js";
 import { dateLabel } from "../logging/describe.js";
-import { addDays, loadPlanContext } from "../logging/plan-context.js";
+import { addDays } from "../logging/plan-context.js";
 import {
   type GetAlternativesInput,
   type GetExerciseHistoryInput,
@@ -211,13 +211,18 @@ async function historyWindow(
     return { since: start, until: addDays(start, 6), label: `${name} (${weekRange(start)})` };
   }
   if (input.plan_week !== undefined) {
-    const ctx = await loadPlanContext(db, today);
-    const [row] = ctx
+    // "Week 5" is a question about the past: the started plan, also in the gap after it.
+    const index = await loadVersionIndex(db);
+    const version = index.startedVersionFor(today) ?? index.versionFor(today);
+    const [row] = version
       ? await db
           .select({ startDate: planWeeks.startDate })
           .from(planWeeks)
           .where(
-            and(eq(planWeeks.planVersionId, ctx.versionId), eq(planWeeks.week, input.plan_week)),
+            and(
+              eq(planWeeks.planVersionId, version.versionId),
+              eq(planWeeks.week, input.plan_week),
+            ),
           )
       : [];
     if (!row) return { error: `The plan has no week ${input.plan_week}.` };

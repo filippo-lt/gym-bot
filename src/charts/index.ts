@@ -76,11 +76,13 @@ export async function buildChart(db: Db, req: ChartRequest, now: Date): Promise<
 
 async function buildVolume(db: Db, since: string | undefined, now: Date): Promise<ChartResult> {
   const env = await loadPlanEnv(db);
-  const currentWeek = env ? volumeWeek(env, trainingDate(now)) : null;
-  if (!env || currentWeek === null) {
+  const today = trainingDate(now);
+  const plan = env?.startedVersionFor(today) ?? null;
+  const currentWeek = env && plan ? volumeWeek(env, plan.planId, today) : null;
+  if (!env || !plan || currentWeek === null) {
     return { ok: false, reason: "not_enough_data", text: "Not enough data to chart volume yet." };
   }
-  const cells = volumeSeries(await loadVolumeRows(db, since, env), currentWeek);
+  const cells = volumeSeries(await loadVolumeRows(db, since, env, plan.planId), currentWeek);
   if (cells.length === 0) {
     return { ok: false, reason: "not_enough_data", text: "Not enough data to chart volume yet." };
   }
@@ -91,14 +93,12 @@ async function buildVolume(db: Db, since: string | undefined, now: Date): Promis
 }
 
 /**
- * Last plan week to chart: the current week while the plan runs, the last plan week once finished,
- * null before the start. Version-aware (plan_weeks of every version), never `plans.weeks`.
+ * Last week of the started plan to chart: the current week while it runs, its last week after it.
+ * Version-aware (plan_weeks of every version), never `plans.weeks`.
  */
-function volumeWeek(env: PlanEnv, date: string): number | null {
-  const first = env.versions[0];
-  if (!first || date < first.startDate) return null;
+function volumeWeek(env: PlanEnv, planId: number, date: string): number | null {
   const current = env.weekOf(date);
-  if (current) return current.week;
-  const last = Math.max(0, ...env.versions.map((v) => v.weeks));
+  if (current?.planId === planId) return current.week;
+  const last = Math.max(0, ...env.versions.filter((v) => v.planId === planId).map((v) => v.weeks));
   return last > 0 ? last : null;
 }

@@ -2,17 +2,17 @@
  * Saving a swap (M7), run at ✅ time inside the executor's transaction. Everything that depends
  * on the clock or on the latest plan version is decided here, not when the card was built.
  */
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { esc } from "../bot/format.js";
 import { logGroups } from "../db/schema/log.js";
-import { equipment, exercises, plans, sessionOverrides } from "../db/schema/plan.js";
+import { equipment, exercises, sessionOverrides } from "../db/schema/plan.js";
 import type { Q } from "../logging/db.js";
 import { dateLabel } from "../logging/describe.js";
 import type { ResolvedSwap } from "../logging/types.js";
 import { addDays } from "../plan-import/build-plan.js";
 import { computeRir } from "../plan-import/rir.js";
 import type { Modifier } from "../plan-import/types.js";
-import { planDayOn } from "./effective.js";
+import { loadVersionIndex, planDayOn } from "./effective.js";
 import type { DroppedOverride } from "./override-repoint.js";
 import { applySwap } from "./swap-transform.js";
 import { createVersion, loadLatestContent, StaleBaseVersionError } from "./versions.js";
@@ -185,8 +185,8 @@ export async function executeSwap(
   const tomorrow = addDays(today, 1);
   const effectiveFrom = r.referenceDate > tomorrow ? r.referenceDate : tomorrow;
 
-  const [plan] = await tx.select({ id: plans.id }).from(plans).orderBy(desc(plans.id)).limit(1);
-  if (!plan) throw new Error("No plan found in the database.");
+  const owner = (await loadVersionIndex(tx)).versionFor(r.referenceDate);
+  if (!owner) throw new Error("No plan found in the database.");
 
   const todayOverride = r.referenceDate === today && !logged && r.todayItemIds.length > 0;
   if (todayOverride && (await existingOverride(tx, r, r.todayItemIds))) {
@@ -194,7 +194,7 @@ export async function executeSwap(
       refused: `${fromName} is already swapped today; nothing changed.`,
     };
   }
-  const latest = await loadLatestContent(tx, plan.id);
+  const latest = await loadLatestContent(tx, owner.planId);
   const to = await ensureExercise(tx, r, alias);
 
   const [fromRow] = await tx
@@ -239,7 +239,7 @@ export async function executeSwap(
   let droppedOverrides: DroppedOverride[];
   try {
     const v = await createVersion(tx, {
-      planId: plan.id,
+      planId: owner.planId,
       baseVersionId: latest.versionId,
       content: applied.content,
       effectiveFrom,

@@ -81,6 +81,23 @@ describe("importHistory", () => {
     expect(await counts()).toMatchObject({ session_items: 0, log_groups: 0 });
   });
 
+  it("writes its own plan's id and refuses rows from a later plan's start on", async () => {
+    const later = planFixture();
+    later.plan.name = "Later plan";
+    later.plan.start_date = "2027-01-11";
+    later.resolved_hash = "later";
+    await seedPlan(db, later);
+    await importHistory(db, build(), opts);
+    const ids = await sql`select distinct plan_id from weekly_metrics`;
+    const [own] = await sql`select id from plans where name = ${opts.planName}`;
+    expect(ids.map((r) => r.plan_id)).toEqual([own?.id]);
+
+    await sql`update plans set start_date = '2026-09-29' where name = 'Later plan'`;
+    await expect(importHistory(db, build(), opts)).rejects.toThrow(
+      /on or after 2026-09-29, when a later plan starts/,
+    );
+  });
+
   it("imports twice with identical counts", async () => {
     const first = await importHistory(db, build(), opts);
     expect(first.inserted.log_groups).toBe(8);
@@ -191,7 +208,7 @@ describe("importHistory", () => {
 
   it("never touches non-import class, metric and bodyweight rows", async () => {
     await sql`insert into class_logs (date, source) values ('2026-10-01', 'bot')`;
-    await sql`insert into weekly_metrics (plan_week, metric, value_num, source) values (1, 'pullups', 9, 'bot')`;
+    await sql`insert into weekly_metrics (plan_id, plan_week, metric, value_num, source) values (1, 1, 'pullups', 9, 'bot')`;
     await sql`insert into bodyweight_logs (date, kg, source) values ('2026-09-28', 68, 'bot')`;
     const summary = await importHistory(db, build(), opts);
     expect(summary.clashes.length).toBe(3);

@@ -268,7 +268,10 @@ describe("nextItem on a real session", () => {
     expect(nextItem(await getSession(db, "2026-10-01"))).toEqual({ kind: "all_done" });
 
     expect(nextItem(await getSession(db, "2026-10-03"))).toEqual({ kind: "rest" });
-    expect(nextItem(await getSession(db, "2026-09-20"))).toEqual({ kind: "before_start" });
+    expect(nextItem(await getSession(db, "2026-09-20"))).toEqual({
+      kind: "before_start",
+      startDate: "2026-09-28",
+    });
     expect(nextItem(await getSession(db, "2026-10-19"))).toEqual({ kind: "finished" });
   });
 });
