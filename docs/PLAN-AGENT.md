@@ -1,7 +1,7 @@
 # Plan agent (prototype)
 
-A Claude Managed Agent writes a draft of the next 12-week training plan. You read the draft and
-decide. It is not connected to Telegram or production. Only `export` touches the database, and it
+A Claude Managed Agent writes a draft of the next 12-week training plan. A second model reviews it
+as a coach, and the agent revises it once. Then you read the draft and decide. It is not connected to Telegram or production. Only `export` touches the database, and it
 only reads.
 
 ## Flow
@@ -12,15 +12,39 @@ flowchart TD
   B --> C[Upload files, start one session with a cost cap]
   C --> D[Agent reads the files and writes a generator script]
   D --> E[Agent runs the checker and fixes errors]
-  E --> F[Grader scores the draft against the rubric, max 3 rounds]
+  E --> F[Grader scores the draft against the rubric, max 2 rounds]
   F -->|needs work| D
-  F --> G[Host downloads plan.json and rationale.md]
-  G --> H{Host runs the checker again}
-  H -->|fail| I[Not usable]
-  H -->|pass or needs_review| J[You read it]
+  F --> G[Host downloads the files and runs the checker again]
+  G --> H[Coach review: one separate API call]
+  H -->|no must or should finding| J[You read the draft and the review]
+  H -->|findings| K[Same session: one revision]
+  K --> L{Revision finished, changed, and no new checker errors?}
+  L -->|yes| M[Revised draft, first draft kept]
+  L -->|no| N[First draft]
+  M --> J
+  N --> J
 ```
 
 The agent's sandbox has no internet and no secrets. Web search and web fetch are off.
+
+## Coach review
+
+Every new draft is reviewed before you see it. The host makes one Messages API call (same model as
+the writer, structured output), so the reviewer has its own context.
+
+- It gets the goals and constraints, `summary.json`, week 1 of the last block, the draft, and the
+  checker's volume numbers and longest day. It never gets `rationale.md`, the reason of a proposed
+  exercise or any field that is not a plan field, so it judges the draft freshly.
+- It returns a verdict (`use`, `use_with_changes` or `redo`), a summary, findings (`must`,
+  `should`, `optional`), what to keep and at most 3 questions for you.
+- With a `must` or `should` finding, the writer gets those findings in the same session and revises
+  once. It writes `coach-response.md`: how each finding was fixed, or why not.
+- The fixes are **not reviewed again**. The host only runs the checker.
+- The first draft is returned instead of the revision if the revision does not finish (budget,
+  time, error), leaves `plan.json` unchanged, not listed or not valid JSON, or has checker errors that the first
+  draft did not have.
+- A review that fails (refusal, cut off, wrong shape, API error) is a `Problem:` line. You still
+  get the draft. A run that stops early gets no review; use `review` for it.
 
 ## Commands
 
@@ -30,14 +54,23 @@ pnpm plan:agent export --goals f [--from d] [--to d] [--out f]   # real history 
 pnpm plan:agent prepare [--export f] [--goals f]   # every file the agent would get → .plan-agent/prepared/
 pnpm plan:agent check <plan.json> [--new new-exercises.json] [--context context.json]
 pnpm plan:agent run --export f [--goals f] --spend [--budget 3] [--model …] [--allow-real-data]
+pnpm plan:agent review <plan.json> --export f [--goals f] [--new f] --spend [--allow-real-data] [--budget 3]
 ```
 
 `sample`, `prepare` and `check` are offline and free. `export` only reads the database in
 `DATABASE_URL` and is free too.
 
-`run` needs `ANTHROPIC_API_KEY` and costs money. Results go to `.plan-agent/runs/<session>/`:
-`plan.json`, `rationale.md`, `new-exercises.json` (only if proposed), `check.json` and
-`metrics.json` (times, tokens, cost, grader results). The Console link is printed at the start.
+`run` and `review` need `ANTHROPIC_API_KEY` and cost money. Results of a run go to
+`.plan-agent/runs/<session>/`:
+
+- `plan.json`, `rationale.md`, `new-exercises.json` (only if proposed): the draft to use.
+- `coach-review.json` and `coach-review.md`; `coach-response.md` if the writer answered.
+- `first-draft/` when a revision is used, `rejected-revision/` when one was written but not used.
+- `check.json` and `metrics.json` (times, tokens, cost, grader results).
+
+The Console link is printed at the start, the verdict and the `must` and `should` findings at the
+end. `review` runs only the coach review, on a plan that exists, and saves it to
+`.plan-agent/reviews/<time>/`. Pass `--new` if the plan came with `new-exercises.json`.
 
 The agent and environment are created once. Their ids are in `.plan-agent/state.json`. If you
 delete them in the Console, delete this file too.
@@ -45,12 +78,40 @@ delete them in the Console, delete this file too.
 ## Inputs
 
 The export holds the goals, the constraints and the logged history. The format is in
-`src/plan-agent/export-schema.ts`. Two constraints are optional:
+`src/plan-agent/export-schema.ts`. Three constraints are optional:
 
 - `min_session_min`: the shortest session you want, at most `max_session_min`. It is only guidance
   for the agent. The checker does not enforce it.
 - `week_template`: per day (Monday to Friday, each optional) a `focus` text, `must_have` tags and
   optionally `only` tags. The tags are the ones of the plan names in `allowed.json`.
+- `current_positions`: the front lever positions you can do today, as catalog slugs (for example
+  `["front_lever_tuck"]`). The hardest one counts.
+
+Two more fields are optional.
+
+- `constraints.current_maxes`: what you can do today. One entry per exercise (catalog slug), with
+  `reps` or `seconds`. `hspu` also needs `step` (a slug of `seed/hspu-ladder.json`), one entry per
+  step.
+- `goals.feedback`: lessons about earlier plans, each with `date`, `source` (`lifter`, `coach` or
+  `external`) and `text` (up to 500 characters). The writer and the reviewer read them.
+
+An invented example:
+
+```json
+"goals": {
+  "primary": "…", "secondary": "…", "notes": "…",
+  "feedback": [
+    { "date": "2026-03-01", "source": "lifter", "text": "The first weeks had sets at my maximum." }
+  ]
+},
+"constraints": {
+  "current_maxes": [
+    { "exercise": "dip", "reps": 20 },
+    { "exercise": "front_lever_tuck", "seconds": 25 },
+    { "exercise": "hspu", "step": "pike_push_up", "reps": 15 }
+  ]
+}
+```
 
 `--goals f` takes a JSON file `{ "synthetic": …, "goals": …, "constraints": … }`, with the same
 parts as in the export. It replaces the goals and constraints of the export. The data counts as
@@ -94,26 +155,46 @@ in the order of `row_fields`.
 
 ## Readiness, not dates
 
-The bot does not move you to a harder skill position. So the agent may only propose positions you
-can train from week 1. It progresses seconds or reps within each, and writes the next position and
-a measurable gate in the proposal's `next_step` and in the row notes. You decide when you pass the
-gate. For HSPU it names only a step you can do today, and uses a "current step" phrase for harder
-work.
+The bot does not move you to a harder skill position. You decide when you pass a gate.
+
+- Front lever positions are catalog exercises. The agent may use a position at or below
+  `current_positions` (without it, only ones used from week 1), progresses its seconds, and writes
+  the gate and the next position in the row notes.
+- For a new skill it may only propose positions you can train from week 1, with the next position
+  and a measurable gate in the proposal's `next_step` and in the row notes.
+- For HSPU it names only a step you can do today, and uses a "current step" phrase for harder work.
 
 ## Cost
 
-Each run has a hard cap, by default **$3** (list price). The cap is checked before each model
-request, so the last request can go a little over it. The first real run cost $2.84. After
-45 minutes the command asks the session to stop, and warns you if it still runs.
+`--budget` (default **$3**, list price) is the cap for everything.
+
+- **$0.56 is kept for the review**: its worst case, 16 000 output tokens and 60 000 input tokens
+  at $20 and $4 per million. A larger request is not sent (the size is estimated from its length).
+- The session gets the rest: **$2.44** of $3. That includes the revision.
+- A budget under $1.06 is refused for `run`, under $0.56 for `review`.
+
+The session cap is checked before each model request, so the last request can go a little over it.
+The review is priced for `claude-opus-5-6`. With another `--model` the reserve and the review cost
+are wrong.
+
+The review and the revision are **new and their cost is not measured**. Runs without them cost
+close to $2 to $3, so the session cap can be reached. Then you get the draft with no review, or the
+first draft with the review and no fixes. A higher `--budget` helps.
+
+After 45 minutes (writer, review and revision together) the command asks the session to stop, and
+warns you if it still runs.
 
 If you stop the command with Ctrl-C, the session keeps running until it finishes or reaches the
-cap. You can stop it in the Console.
+cap. You can stop it in the Console. A draft downloaded before the review is already saved.
 
 ## Your data
 
 Anthropic keeps session transcripts and uploaded files until you delete them. The command does not
 delete them. For real history you must add `--allow-real-data`. Never commit real history: the
 repo is public.
+
+The review sends the goals, the history summary and the draft to the Messages API. `review` has
+the same `--spend` and `--allow-real-data` guards as `run`.
 
 Every run, also with made-up history, uploads the current plan from `seed/` (it is already public)
 without its site address.
@@ -131,12 +212,22 @@ Checks on top of the plan import:
 |---|---|---|
 | `day_focus_missing` | error | Outside Test weeks, a templated day has no row with a `must_have` tag. |
 | `day_focus_other` | error | A day with `only` has a row with none of those tags, also in Test weeks. |
-| `hspu_step_back` | error | In a training week, a named HSPU step is below one of an earlier week. "Current step" rows are not compared. |
+| `hspu_step_back` | error | In a training week, a named HSPU step is below one of an earlier day or week. "Current step" rows are not compared. |
 | `proposal_next_step` | error | A new skill position has no `next_step`. |
-| `position_by_date` | error | A new skill position is not used in week 1. |
-| `volume_drop` | review | A training week has over 20% fewer hard sets than the last one. |
+| `position_by_date` | error | A new skill position is not used in week 1. Without `current_positions`, also a front lever position. |
+| `position_too_hard` | error | A front lever position is above the hardest one in `current_positions`. |
+| `near_max` | error | Up to and including the first Deload (all weeks without one), a row of 2 or more sets goes over 75% of its current maximum (rounded down, at least 1). |
+| `above_max` | review | After the first Deload, such a row goes over the maximum itself. |
+| `pull_up_replaced` | review | With a pull-up maximum under 6, a normal row has no "easy", so the bot would replace its sets. |
+| `muscle_group_missing` | review | A major muscle group has no hard sets in a training week (timed holds do not count; a `Taper` week is skipped). |
+| `volume_drop` | review | A training week has over 20% fewer hard sets than the last one. Not for a week whose phase is `Taper`. |
 
-The checker cannot know which position you can do today, so check that yourself.
+The checker knows your front lever position only from `current_positions`. For other skills it
+cannot know which position you can do today, so check that yourself.
+
+`near_max` and `above_max` read `current_maxes`. They look only at rows whose first exercise is
+that one, not at Test weeks, extra sets or single sets. An HSPU row counts for its named step; with no
+named step ("Current progression") for the hardest step in `current_maxes`.
 
 A training week is a week that is not Deload or Test. The report also prints sets per muscle group
 for each week.
@@ -146,7 +237,16 @@ because the only ladder is HSPU. The checker does not count timed holds as hard 
 them apart.
 
 The checker reads the plan with the same code as the real plan import. It does not judge if the
-training is good, and it does not read `rationale.md`. That is your job.
+training is good, and it does not read `rationale.md`. The coach review judges the training, and you
+decide.
+
+## Learning from feedback
+
+The agents do not learn by themselves between runs. After each plan:
+
+1. Add one entry per lesson to `goals.feedback` in your private goals file.
+2. Update `current_maxes` there.
+3. A lesson that is true for everyone becomes a prompt rule or a check, by pull request.
 
 ## What the first run showed
 

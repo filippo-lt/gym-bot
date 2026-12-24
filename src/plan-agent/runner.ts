@@ -1,6 +1,6 @@
 /**
- * Runs one plan-drafting session of a Claude Managed Agent. The API client, clock and timers are
- * injected, so tests use fakes.
+ * Runs one plan-drafting session of a Claude Managed Agent, then a coach review and at most one
+ * revision in the same session. The API client, clock and timers are injected, so tests use fakes.
  */
 import { createHash } from "node:crypto";
 import { toFile } from "@anthropic-ai/sdk";
@@ -21,14 +21,32 @@ import type {
   SessionCreateParams,
 } from "@anthropic-ai/sdk/resources/beta/sessions/sessions";
 import { type CheckContext, type CheckResult, checkDraft } from "./check-draft.js";
+import {
+  type CoachReview,
+  coachReview,
+  REVIEW_RESERVE_USD,
+  type ReviewClient,
+  type ReviewInput,
+  type ReviewOutcome,
+} from "./coach-review.js";
 import type { AgentFile } from "./prepare.js";
-import { MOUNT_DIR, RUBRIC, SYSTEM_PROMPT, TASK } from "./prompt.js";
+import { MOUNT_DIR, RUBRIC, revisionMessage, SYSTEM_PROMPT, TASK } from "./prompt.js";
 
 export const DEFAULT_MODEL = "claude-opus-5-6";
 export const DEFAULT_BUDGET_USD = 3;
 export const DEFAULT_WALL_CLOCK_MS = 45 * 60_000;
-export const OUTPUT_NAMES = ["plan.json", "rationale.md", "new-exercises.json"] as const;
+export const OUTPUT_NAMES = [
+  "plan.json",
+  "rationale.md",
+  "new-exercises.json",
+  "coach-response.md",
+] as const;
 export type OutputName = (typeof OUTPUT_NAMES)[number];
+export type Outputs = Partial<Record<OutputName, string>>;
+
+/** The smallest session cap worth starting, on top of the review reserve. */
+export const MIN_SESSION_USD = 0.5;
+const REVIEW_ONLY_TIMEOUT_MS = 10 * 60_000;
 
 const BETAS = ["managed-agents-2026-04-01" as const];
 /** A retried create or kickoff could start a second paid job, so the SDK must not repeat them. */
@@ -41,7 +59,7 @@ const MAX_OUTPUT_BYTES = 5_000_000;
 const OUTPUT_LIST_TRIES = 5;
 
 /** The part of the SDK client the runner uses. */
-export interface AgentClient {
+export interface AgentClient extends ReviewClient {
   beta: {
     agents: {
       create(params: AgentCreateParams): PromiseLike<{ id: string; version: number }>;
@@ -148,19 +166,35 @@ export async function ensureEnvironment(client: AgentClient, store: StateStore) 
   return environment;
 }
 
-/** Why a run must not start, or null. */
+const cents = (usd: number) => Math.round(usd * 100);
+/** What the session may cost: the budget less the money kept for the review. */
+const sessionCents = (budgetUsd: number) => cents(budgetUsd) - cents(REVIEW_RESERVE_USD);
+
+/** Why a paid command must not start, or null. */
 export function refusalReason(o: {
   spend: boolean;
   allowRealData: boolean;
   synthetic: boolean;
   budgetUsd: number;
+  /** `review`: no session, only the coach review. */
+  reviewOnly?: boolean;
 }): string | null {
-  if (!(o.budgetUsd >= 0.01)) return "--budget must be a positive number of dollars.";
+  if (!(Number.isFinite(o.budgetUsd) && o.budgetUsd >= 0.01))
+    return "--budget must be a positive number of dollars.";
+  const need = o.reviewOnly ? REVIEW_RESERVE_USD : REVIEW_RESERVE_USD + MIN_SESSION_USD;
+  if (cents(o.budgetUsd) < cents(need)) {
+    return `--budget must be at least $${need.toFixed(2)}: the coach review reserves $${REVIEW_RESERVE_USD}.`;
+  }
   if (!o.spend) {
     return [
       "Not started: add --spend to allow the cost.",
-      `A run uploads the input files to Anthropic, creates or reuses an agent and an environment, and starts one session capped at $${o.budgetUsd} (list price).`,
-      "The cap is checked before each model request, so the last request can go a little over it.",
+      o.reviewOnly
+        ? `A review sends the goals, the history summary and the plan to Anthropic in one request (up to $${REVIEW_RESERVE_USD}, list price).`
+        : [
+            `A run uploads the input files to Anthropic, creates or reuses an agent and an environment, and starts one session capped at $${sessionCents(o.budgetUsd) / 100} (list price).`,
+            `Then a coach review may cost up to $${REVIEW_RESERVE_USD}.`,
+            "The session cap is checked before each model request, so the last request can go a little over it.",
+          ].join("\n"),
     ].join("\n");
   }
   if (!o.synthetic && !o.allowRealData) {
@@ -171,6 +205,23 @@ export function refusalReason(o: {
     ].join("\n");
   }
   return null;
+}
+
+/** `review`: the coach review alone, for a plan that already exists. Same guards as a run. */
+export async function reviewPlan(
+  o: ReviewInput & {
+    client: ReviewClient;
+    spend: boolean;
+    allowRealData: boolean;
+    synthetic: boolean;
+    budgetUsd?: number;
+    model?: string;
+  },
+): Promise<ReviewOutcome> {
+  const budgetUsd = o.budgetUsd ?? DEFAULT_BUDGET_USD;
+  const refusal = refusalReason({ ...o, budgetUsd, reviewOnly: true });
+  if (refusal) throw new Error(refusal);
+  return coachReview(o.client, o.model ?? DEFAULT_MODEL, o, REVIEW_ONLY_TIMEOUT_MS);
 }
 
 export interface Metrics {
@@ -187,7 +238,12 @@ export interface Metrics {
     cache_read: number | null;
     cache_write: number | null;
   };
+  /** The session alone, both turns. */
   list_cost: { amount_usd: number; currency: string } | null;
+  review: ReviewOutcome["usage"];
+  /** Session and review. Null if one of them is not known. */
+  total_cost_usd: number | null;
+  revision_stop_reason: string | null;
   active_seconds: number | null;
   outcomes: { iteration: number; result: string; explanation: string }[];
   model: string;
@@ -209,11 +265,23 @@ export interface RunOptions {
   now?: () => number;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   log?: (line: string) => void;
+  /** Called with the first draft before the review, so it can be saved at once. */
+  onDraft?: (sessionId: string, outputs: Outputs) => void;
 }
 
 export interface RunResult {
   sessionId: string;
-  outputs: Partial<Record<OutputName, string>>;
+  /** The draft to use: the revised one only if it passed the checks below. */
+  outputs: Outputs;
+  coach: {
+    review: CoachReview | null;
+    revision: "none" | "used" | "rejected";
+    note: string;
+  };
+  /** Set when a revision is used. */
+  firstDraft?: Outputs;
+  /** What a revision that was not used had written. */
+  rejected?: Outputs;
   missing: OutputName[];
   /** The host's own check of the downloaded plan: this is the verdict. */
   check: CheckResult | null;
@@ -241,6 +309,8 @@ function isPermanent(e: unknown): boolean {
 }
 
 interface Watch {
+  /** Ids of the events already counted, over both turns. */
+  seen: Set<string>;
   running: number | null;
   agentEvent: number | null;
   toolUse: number | null;
@@ -249,17 +319,24 @@ interface Watch {
   errors: string[];
 }
 
-/** Follows the session to the end of its turn, reconnecting without losing events. */
+/**
+ * Sends the message that starts a turn, once, and follows the session to the end of that turn,
+ * reconnecting without losing events. An idle from an earlier turn never ends this one.
+ */
 async function follow(
   o: Required<Pick<RunOptions, "client" | "now" | "sleep" | "log" | "wallClockMs">>,
   sessionId: string,
   startedAt: number,
   watch: Watch,
+  kickoff: EventSendParams["events"][number],
 ): Promise<string> {
   const { client, now, sleep } = o;
   const events = client.beta.sessions.events;
-  const seen = new Set<string>();
+  const { seen } = watch;
+  const earlier = new Set(seen);
+  const firstTurn = kickoff.type === "user.define_outcome";
   let started = false;
+  /** The kickoff is in the session, or a send was tried. It is never tried twice. */
   let kickoffSent = false;
   let interruptedAt: number | null = null;
   let quietReconnects = 0;
@@ -276,12 +353,16 @@ async function follow(
 
   /** Records a new event. Returns true if it was new. */
   const record = (event: BetaManagedAgentsSessionEvent): boolean => {
+    if (earlier.has(event.id)) return false;
+    if (event.type === kickoff.type) {
+      kickoffSent = true;
+      started = true;
+    }
     if (!event.id || !event.processed_at || seen.has(event.id)) return false;
     seen.add(event.id);
     const at = now() - startedAt;
-    if (event.type === "user.define_outcome" || event.type === "session.status_running") {
-      started = true;
-    }
+    // In a later turn only a send or the message itself counts.
+    if (event.type === "session.status_running" && (firstTurn || kickoffSent)) started = true;
     if (event.type === "session.status_running") watch.running ??= at;
     if (event.type.startsWith("agent.")) watch.agentEvent ??= at;
     if (event.type === "agent.tool_use") {
@@ -303,6 +384,7 @@ async function follow(
 
   /** The stop reason if this event ends the run. Also applied to events already seen. */
   const terminal = (event: BetaManagedAgentsSessionEvent): string | null => {
+    if (earlier.has(event.id)) return null;
     if (event.type === "session.status_terminated") return "terminated";
     if (event.type === "session.status_idle" && started) return event.stop_reason.type;
     return null;
@@ -318,9 +400,10 @@ async function follow(
       let ended: string | null = null;
       for await (const raw of events.list(sessionId)) {
         const event = raw as BetaManagedAgentsSessionEvent;
-        if (!event.processed_at) continue;
-        if (event.type === "user.define_outcome") kickoffSent = true;
         fresh = record(event) || fresh;
+        // Nothing before this turn's own message can end it.
+        if (event.type === kickoff.type) ended = null;
+        if (!event.processed_at) continue;
         // Only the latest state counts: a later "running" cancels an earlier idle.
         if (event.type === "session.status_running") ended = null;
         ended = terminal(event) ?? ended;
@@ -328,21 +411,8 @@ async function follow(
       if (ended) return interruptedAt === null ? ended : "wall_clock";
 
       if (!kickoffSent) {
-        await events.send(
-          sessionId,
-          {
-            events: [
-              {
-                type: "user.define_outcome",
-                description: TASK,
-                rubric: { type: "text", content: RUBRIC },
-                max_iterations: 3,
-              },
-            ],
-          },
-          NO_RETRY,
-        );
         kickoffSent = true;
+        await events.send(sessionId, { events: [kickoff] }, NO_RETRY);
       }
 
       // The handler keeps a failure of an abandoned read from going unhandled.
@@ -397,13 +467,18 @@ async function follow(
   }
 }
 
+type Listed = Partial<Record<OutputName, string>>;
+
+/** The newest version of each output. Lists until `ready` says the new files are indexed. */
 async function downloadOutputs(
   client: AgentClient,
   sessionId: string,
   sleep: NonNullable<RunOptions["sleep"]>,
   problems: string[],
-): Promise<RunResult["outputs"]> {
+  ready: (ids: Listed) => boolean,
+): Promise<{ outputs: Outputs; ids: Listed }> {
   const found = new Map<OutputName, { id: string; created_at: string }>();
+  const ids = (): Listed => Object.fromEntries([...found].map(([name, f]) => [name, f.id]));
   // Output files are indexed a few seconds after the session goes idle.
   for (let i = 0; i < OUTPUT_LIST_TRIES; i++) {
     await sleep(2000);
@@ -421,9 +496,9 @@ async function downloadOutputs(
     } catch (e) {
       problems.push(`listing outputs failed: ${message(e)}`);
     }
-    if (found.has("plan.json") && found.has("rationale.md")) break;
+    if (ready(ids())) break;
   }
-  const outputs: RunResult["outputs"] = {};
+  const outputs: Outputs = {};
   for (const [name, file] of found) {
     try {
       const response = await client.beta.files.download(file.id, { betas: BETAS });
@@ -432,7 +507,36 @@ async function downloadOutputs(
       problems.push(`downloading ${name} failed: ${message(e)}`);
     }
   }
-  return outputs;
+  return { outputs, ids: ids() };
+}
+
+const isJson = (text: string) => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Why a revised draft must not replace the first one, or null. */
+function rejection(
+  stopReason: string,
+  first: Outputs,
+  firstCheck: CheckResult,
+  revised: Outputs,
+  check: CheckResult | null,
+): string | null {
+  if (stopReason !== "end_turn") return `The revision did not finish (${stopReason})`;
+  if (!revised["plan.json"] || !check) return "The revision left no plan.json";
+  if (!isJson(revised["plan.json"])) return "The revised plan.json is not valid JSON";
+  if (revised["plan.json"] === first["plan.json"]) {
+    return "No changed plan.json after the revision (not rewritten, or the file list is stale)";
+  }
+  const worse =
+    check.status === "fail" &&
+    (firstCheck.status !== "fail" || check.errors.length > firstCheck.errors.length);
+  return worse ? "The revised plan has checker errors the first one did not have" : null;
 }
 
 export async function runPlanAgent(options: RunOptions): Promise<RunResult> {
@@ -472,7 +576,7 @@ export async function runPlanAgent(options: RunOptions): Promise<RunResult> {
       resources,
       budget: {
         type: "limit",
-        max_list_cost: { amount: String(Math.round(budgetUsd * 100)), currency: "USD" },
+        max_list_cost: { amount: String(sessionCents(budgetUsd)), currency: "USD" },
       },
     },
     NO_RETRY,
@@ -481,6 +585,7 @@ export async function runPlanAgent(options: RunOptions): Promise<RunResult> {
   log(`Session: ${sessionUrl(session.id)}`);
 
   const watch: Watch = {
+    seen: new Set(),
     running: null,
     agentEvent: null,
     toolUse: null,
@@ -488,14 +593,18 @@ export async function runPlanAgent(options: RunOptions): Promise<RunResult> {
     usage: {},
     errors: [],
   };
-  const stopReason = await follow(
-    { client, now, sleep, log, wallClockMs },
-    session.id,
-    startedAt,
-    watch,
-  );
+  const turn = (kickoff: EventSendParams["events"][number]) =>
+    follow({ client, now, sleep, log, wallClockMs }, session.id, startedAt, watch, kickoff);
+  const timeLeft = () => startedAt + wallClockMs - now();
 
-  const problems = [...watch.errors];
+  const stopReason = await turn({
+    type: "user.define_outcome",
+    description: TASK,
+    rubric: { type: "text", content: RUBRIC },
+    max_iterations: 2,
+  });
+
+  const problems = watch.errors.splice(0);
   if (stopReason !== "end_turn") {
     problems.push(
       stopReason === "requires_action"
@@ -507,13 +616,105 @@ export async function runPlanAgent(options: RunOptions): Promise<RunResult> {
   if (verdict && verdict.result !== "satisfied") {
     problems.push(`The grader did not accept the draft: ${verdict.result}`);
   }
-  const outputs = await downloadOutputs(client, session.id, sleep, problems);
+  const first = await downloadOutputs(
+    client,
+    session.id,
+    sleep,
+    problems,
+    (ids) => !!ids["plan.json"] && !!ids["rationale.md"],
+  );
+  let outputs = first.outputs;
   const missing = (["plan.json", "rationale.md"] as const).filter((n) => outputs[n] === undefined);
   for (const name of missing) problems.push(`${name} is missing`);
-  const check =
-    outputs["plan.json"] === undefined
+  const checked = (o: Outputs) =>
+    o["plan.json"] === undefined
       ? null
-      : checkDraft(outputs["plan.json"], context, outputs["new-exercises.json"]);
+      : checkDraft(o["plan.json"], context, o["new-exercises.json"]);
+  let check = checked(outputs);
+  try {
+    options.onDraft?.(session.id, outputs);
+  } catch (e) {
+    problems.push(`saving the first draft failed: ${message(e)}`);
+  }
+
+  const coach: RunResult["coach"] = { review: null, revision: "none", note: "" };
+  let reviewUsage: ReviewOutcome["usage"] = null;
+  let revisionStop: string | null = null;
+  let firstDraft: Outputs | undefined;
+  let rejected: Outputs | undefined;
+
+  const plan = outputs["plan.json"];
+  if (plan !== undefined && check && stopReason === "end_turn" && isJson(plan)) {
+    log("Coach review…");
+    const reviewed = await coachReview(
+      client,
+      model,
+      { files, plan, newExercises: outputs["new-exercises.json"], check },
+      timeLeft(),
+    );
+    reviewUsage = reviewed.usage;
+    coach.review = reviewed.review;
+    if (reviewed.problem) problems.push(reviewed.problem);
+    const findings = reviewed.review?.findings.filter((f) => f.severity !== "optional") ?? [];
+    if (reviewed.review && findings.length === 0) {
+      coach.note = "No must or should finding, so there was no revision.";
+    } else if (reviewed.review && timeLeft() <= 0) {
+      problems.push("No revision: the time limit was reached.");
+      coach.note = "The findings are not fixed.";
+    } else if (reviewed.review) {
+      log(`Coach: ${reviewed.review.verdict}. One revision of ${findings.length} findings.`);
+      try {
+        revisionStop = await turn({
+          type: "user.message",
+          content: [{ type: "text", text: revisionMessage(findings, reviewed.review.keep) }],
+        });
+        problems.push(...watch.errors.splice(0));
+        const next = await downloadOutputs(
+          client,
+          session.id,
+          sleep,
+          problems,
+          // The listing still has the first files until the new ones are indexed.
+          (ids) =>
+            revisionStop !== "end_turn" ||
+            (ids["plan.json"] !== first.ids["plan.json"] &&
+              ids["rationale.md"] !== first.ids["rationale.md"] &&
+              !!ids["coach-response.md"]),
+        );
+        const nextCheck = checked(next.outputs);
+        const why = rejection(revisionStop, outputs, check, next.outputs, nextCheck);
+        if (why) {
+          problems.push(`${why}: the first draft is returned.`);
+          coach.revision = "rejected";
+          coach.note = "The revision was not used, so the findings are not fixed.";
+          const answers = next.outputs["coach-response.md"];
+          if (answers || next.outputs["plan.json"] !== plan) rejected = next.outputs;
+          // With the plan unchanged, the answers say why.
+          if (answers && next.outputs["plan.json"] === plan) {
+            outputs = { ...outputs, "coach-response.md": answers };
+          }
+        } else {
+          coach.revision = "used";
+          coach.note = "The plan was revised once. The fixes were not reviewed again.";
+          firstDraft = outputs;
+          outputs = next.outputs;
+          check = nextCheck;
+          // A left-over new-exercises.json is fine: the check ran on this plan with it.
+          if (outputs["rationale.md"] === firstDraft["rationale.md"]) {
+            const { "rationale.md": _old, ...rest } = outputs;
+            outputs = rest;
+            problems.push("rationale.md was not rewritten for the revised plan, so it is left out");
+          }
+          if (!outputs["coach-response.md"]) problems.push("coach-response.md is missing");
+        }
+      } catch (e) {
+        problems.push(`The revision failed: ${message(e)}. The first draft is returned.`);
+        coach.note = "The findings are not fixed.";
+      }
+    }
+  } else if (plan !== undefined) {
+    problems.push("No coach review: the run did not end normally, or plan.json is not JSON.");
+  }
 
   let usage = watch.usage;
   try {
@@ -529,10 +730,16 @@ export async function runPlanAgent(options: RunOptions): Promise<RunResult> {
   }
   const writes = usage.cache_creation;
   const cost = usage.list_cost;
+  // The API gives minor units (cents) as a string.
+  const sessionUsd = cost ? Number(cost.amount) / 100 : null;
+  const reviewUsd = reviewUsage ? reviewUsage.cost_usd : 0;
 
   return {
     sessionId: session.id,
     outputs,
+    coach,
+    ...(firstDraft ? { firstDraft } : {}),
+    ...(rejected ? { rejected } : {}),
     missing,
     check,
     problems,
@@ -551,8 +758,11 @@ export async function runPlanAgent(options: RunOptions): Promise<RunResult> {
           ? (writes.ephemeral_5m_input_tokens ?? 0) + (writes.ephemeral_1h_input_tokens ?? 0)
           : null,
       },
-      // The API gives minor units (cents) as a string.
-      list_cost: cost ? { amount_usd: Number(cost.amount) / 100, currency: cost.currency } : null,
+      list_cost:
+        cost && sessionUsd !== null ? { amount_usd: sessionUsd, currency: cost.currency } : null,
+      review: reviewUsage,
+      total_cost_usd: sessionUsd === null || reviewUsd === null ? null : sessionUsd + reviewUsd,
+      revision_stop_reason: revisionStop,
       active_seconds: usage.active_seconds ?? null,
       outcomes: watch.outcomes,
       model,
