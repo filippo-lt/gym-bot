@@ -42,7 +42,7 @@ delete them in the Console, delete this file too.
 ## Cost
 
 Each run has a hard cap, by default **$3** (list price). The cap is checked before each model
-request, so the last request can go a little over it. After 45 minutes the command asks the session
+request, so the last request can go a little over it. The first real run cost $2.84. After 45 minutes the command asks the session
 to stop, and warns you if it still runs.
 
 If you stop the command with Ctrl-C, the session keeps running until it finishes or reaches the
@@ -74,16 +74,11 @@ checker does not count timed holds as hard sets.
 The checker reads the plan with the same code as the real plan import. It does not judge if the
 training is good, and it does not read `rationale.md`. That is your job.
 
-## Not proven yet
+## What the first run showed
 
-No real run was made. So we do not know:
-
-- if the API accepts this setup, and where the mounted files appear;
-- if the agent can write a good plan, and how many rounds it needs;
-- what a run costs and how long it takes;
-- if the output files are listed and downloaded as the code expects.
-
-The runner is tested only with a fake API client.
+One real run with made-up history worked from start to end: 0 checker errors, 7.5 minutes, $2.84. See
+[PLAN-AGENT-RUN.md](PLAN-AGENT-RUN.md). Not proven yet: real history, and how much cost and time
+change between runs.
 
 ## After a good draft
 

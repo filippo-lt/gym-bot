@@ -20,7 +20,7 @@ _Last updated: 19 Oct 2026 (M6–M9 live-tested in Telegram Web on Mon 19 Oct; f
 | 8 | Morning message + charts | live (tested 19 Oct; Friday class card not tried) | #13, #15 |
 | 9 | Hardening (cost guard review, weekly backup, restore from backup, tool-failure messages) | live (tested 19 Oct; Sunday job on 25 Oct) | #14, #15 |
 
-Outside the milestones: an offline prototype of a Claude Managed Agent that drafts the next 12-week plan (`src/plan-agent/`, `docs/PLAN-AGENT.md`). No real run was made yet.
+Outside the milestones: an offline prototype of a Claude Managed Agent that drafts the next 12-week plan (`src/plan-agent/`, `docs/PLAN-AGENT.md`). One real run with made-up history: 0 checker errors, 7.5 min, $2.84 (`docs/PLAN-AGENT-RUN.md`).
 
 ## What happened, in short
 
