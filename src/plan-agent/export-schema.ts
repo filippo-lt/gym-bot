@@ -5,6 +5,7 @@ import type { HspuStep, Tag } from "../plan-import/types.js";
 
 const isoDate = z.iso.date();
 const num = z.number().nullable();
+const level = z.enum(["GREEN", "YELLOW", "RED"]);
 
 const exerciseSlug = z.string().refine((s) => CATALOG_BY_SLUG.has(s), "unknown exercise slug");
 
@@ -72,6 +73,7 @@ export const GoalsFileSchema = z.strictObject({
   goals: GoalsSchema,
   constraints: ConstraintsSchema,
 });
+export type GoalsFile = z.infer<typeof GoalsFileSchema>;
 
 /** HSPU steps are checked against the ladder, so the schema is built from it. */
 export function trainingExportSchema(ladder: HspuStep[]) {
@@ -93,6 +95,14 @@ export function trainingExportSchema(ladder: HspuStep[]) {
           .string()
           .refine((s) => steps.has(s), "unknown HSPU step")
           .nullish(),
+        // The optional fields are set only when they say something (see summary.ts for defaults).
+        source: z.enum(["bot", "import"]).optional(),
+        per_set_unknown: z.boolean().optional(),
+        pad_height: z.number().optional(),
+        /** The session's own bodyweight, where it differs from the `bodyweight` list. */
+        bw_kg: z.number().positive().nullable().optional(),
+        /** The session's own level, where it differs from the `readiness` row of its date. */
+        readiness: level.nullable().optional(),
         sets: z.array(
           z.strictObject({
             reps: num,
@@ -102,25 +112,33 @@ export function trainingExportSchema(ladder: HspuStep[]) {
             rir: num,
             duration_s: num,
             clean: z.boolean().nullable(),
+            rir_plus: z.boolean().optional(),
+            /** Band colour. With `assist_kg` null the colour has no kg yet: still assisted. */
+            band: z.string().nullable().optional(),
           }),
         ),
       }),
     ),
-    readiness: z.array(
-      z.strictObject({ date: isoDate, level: z.enum(["GREEN", "YELLOW", "RED"]) }),
-    ),
+    readiness: z.array(z.strictObject({ date: isoDate, level })),
     classes: z.array(
       z.strictObject({ date: isoDate, heavy: z.array(z.enum(["pull", "push", "legs"])) }),
     ),
+    /** Work on exercises the agent's schema cannot name (created by a swap in the bot). */
+    left_out: z
+      .array(
+        z.strictObject({
+          exercise: z.string(),
+          muscle_group: z.string(),
+          sessions: z.number().int().positive(),
+        }),
+      )
+      .optional(),
   });
 }
 
 export type TrainingExport = z.infer<ReturnType<typeof trainingExportSchema>>;
 
 /** The result is made up only if both inputs are. */
-export function withGoals(
-  data: TrainingExport,
-  file: z.infer<typeof GoalsFileSchema>,
-): TrainingExport {
+export function withGoals(data: TrainingExport, file: GoalsFile): TrainingExport {
   return { ...data, ...file, synthetic: data.synthetic && file.synthetic };
 }

@@ -103,7 +103,7 @@ Scripts load `.env.local`, then `.env`, via `scripts/load-env.ts`. Production co
 
 ### Plan agent (offline prototype, `src/plan-agent/`, `docs/PLAN-AGENT.md`)
 
-- A Claude Managed Agent drafts the next 12-week plan from a training export. Not connected to Telegram, the DB or production; nothing is seeded. `pnpm plan:agent run` costs money and needs `--spend` and the owner's approval.
+- A Claude Managed Agent drafts the next 12-week plan from a training export. Not connected to Telegram or production; nothing is seeded. `export` (`export-history.ts`) reads the DB, read only: history through the progression loaders, never its own plan table queries, never free text. `pnpm plan:agent run` costs money and needs `--spend` and the owner's approval.
 - `checkDraft` (real `buildPlan` + `applyOverrides`) on the host is the verdict, never the agent's claim. It never resolves a flag.
 - The repo is public: only made-up history (`synthetic: true`) goes into it. Work files live in `.plan-agent/` (git-ignored).
 

@@ -1,7 +1,8 @@
 # Plan agent (prototype)
 
 A Claude Managed Agent writes a draft of the next 12-week training plan. You read the draft and
-decide. It is not connected to Telegram, the database or production.
+decide. It is not connected to Telegram or production. Only `export` touches the database, and it
+only reads.
 
 ## Flow
 
@@ -25,12 +26,14 @@ The agent's sandbox has no internet and no secrets. Web search and web fetch are
 
 ```bash
 pnpm plan:agent sample                  # made-up history → .plan-agent/sample-export.json
+pnpm plan:agent export --goals f [--from d] [--to d] [--out f]   # real history → .plan-agent/export.json
 pnpm plan:agent prepare [--export f] [--goals f]   # every file the agent would get → .plan-agent/prepared/
 pnpm plan:agent check <plan.json> [--new new-exercises.json] [--context context.json]
 pnpm plan:agent run --export f [--goals f] --spend [--budget 3] [--model …] [--allow-real-data]
 ```
 
-`sample`, `prepare` and `check` are offline and free.
+`sample`, `prepare` and `check` are offline and free. `export` only reads the database in
+`DATABASE_URL` and is free too.
 
 `run` needs `ANTHROPIC_API_KEY` and costs money. Results go to `.plan-agent/runs/<session>/`:
 `plan.json`, `rationale.md`, `new-exercises.json` (only if proposed), `check.json` and
@@ -54,6 +57,37 @@ parts as in the export. It replaces the goals and constraints of the export. The
 made up only if both files say `synthetic: true`. So real goals with made-up history still need
 `--allow-real-data`. Without `--export`, `prepare` uses the sample.
 
+### Export from the database
+
+`export` reads the logged history in one read-only snapshot and writes it in the export format.
+`--goals` is required. `--from` and `--to` are dates (both included). Without them the export has
+all history up to today, and `--to` becomes `as_of`. A plan must be seeded, because it gives the
+plan week of each date. `--out` must be in `.plan-agent/` or outside the repo.
+
+In the file:
+
+- One entry per exercise and day: sets, plan week, Deload and Test flags, HSPU step, readiness.
+  Where needed also `source: "import"`, `per_set_unknown`, `rir_plus`, `band`, `pad_height`,
+  `bw_kg` and `readiness` (see `export-schema.ts`).
+- An accepted HSPU advance with no log after it, as an entry with no sets.
+- Bodyweight (the logged value, else the one stored with a session of that day), one readiness
+  level per day, and the heavy groups of each class.
+- `left_out`: exercises created by a swap in the bot are not in the catalog, so the agent cannot
+  name them. Only the name, muscle group and number of sessions are listed.
+- `synthetic` is always `false`, so `run` needs `--allow-real-data`.
+
+Not in the file: notes, class text, class photos and their moves, distances, the plan itself and
+the bot's suggestions. Exercise names in `left_out` come from what you typed. A band colour with no kg in the
+equipment table is written as `unmapped`.
+
+With `--from` in the middle of a block, the weekly numbers in the summary still start at week 1,
+so the earlier weeks count as not trained. The HSPU step and bodyweight from before `--from` are not
+in the export either. So use the first day of a plan as `--from`. When the log covers more than one
+plan, always do this: week 1 of both plans would be added together.
+
+`previous-plan.json` is still the seed plan from `seed/`. Changes made in the bot, such as swaps,
+show only in the logged history.
+
 The files the agent reads are written compactly, to lower the cost. In its copy of the export a
 missing field means null. In `previous-plan.json` only week 1 has full rows; later rows are arrays
 in the order of `row_fields`.
@@ -69,8 +103,8 @@ work.
 ## Cost
 
 Each run has a hard cap, by default **$3** (list price). The cap is checked before each model
-request, so the last request can go a little over it. The first real run cost $2.84. After 45 minutes the command asks the session
-to stop, and warns you if it still runs.
+request, so the last request can go a little over it. The first real run cost $2.84. After
+45 minutes the command asks the session to stop, and warns you if it still runs.
 
 If you stop the command with Ctrl-C, the session keeps running until it finishes or reaches the
 cap. You can stop it in the Console.
@@ -83,8 +117,6 @@ repo is public.
 
 Every run, also with made-up history, uploads the current plan from `seed/` (it is already public)
 without its site address.
-
-There is no tool yet that builds an export from the database.
 
 ## Checker result
 
