@@ -215,6 +215,14 @@ export const getAlternativesInputSchema = z.strictObject({
 });
 export type GetAlternativesInput = z.infer<typeof getAlternativesInputSchema>;
 
+export const showExerciseInputSchema = z.strictObject({
+  exercise: z.strictObject({
+    slug: z.string().min(1).max(60).optional(),
+    said: z.string().min(1).max(100),
+  }),
+});
+export type ShowExerciseInput = z.infer<typeof showExerciseInputSchema>;
+
 export const MEMORY_KINDS = ["limitation", "preference"] as const;
 export const MEMORY_CONTENT_MAX = 200;
 
@@ -488,11 +496,15 @@ export interface ReadResult {
   isError?: boolean;
 }
 
-/** A rendered chart waiting to be sent after the reply. */
+/** A rendered picture (chart or exercise card) waiting to be sent after the reply. */
 export interface PendingChart {
   png: Buffer;
   /** Telegram HTML, escaped. */
   caption: string;
+  /** Upload name; "chart.png" when not given. */
+  filename?: string;
+  /** Said when the photo upload fails; the chart text when not given. */
+  failureText?: string;
 }
 
 /** The tools' backend, injected into the AI loop (DB-backed in production, fake in tests). */
@@ -500,8 +512,10 @@ export interface LoggingBackend {
   getSession(input: GetSessionInput): Promise<ReadResult>;
   getExerciseHistory(input: GetExerciseHistoryInput): Promise<ReadResult>;
   getAlternatives(input: GetAlternativesInput): Promise<ReadResult>;
-  /** Builds a chart for this message (one per message); the flow sends it after the reply. */
+  /** Builds a chart for this message (one picture per message); the flow sends it after the reply. */
   renderChart(input: RenderChartInput): Promise<ReadResult>;
+  /** Builds the picture card of one exercise; shares the one-picture slot with renderChart. */
+  showExercise(input: ShowExerciseInput): Promise<ReadResult>;
   stageSaveMemory(input: SaveMemoryInput): Promise<StageResult>;
   stageReadiness(input: LogReadinessInput): Promise<StageResult>;
   stageBodyweight(input: LogBodyweightInput): Promise<StageResult>;

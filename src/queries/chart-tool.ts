@@ -10,6 +10,7 @@ export type ChartBuilder = (db: Db, req: ChartRequest, now: Date) => Promise<Cha
 const lazyBuild: ChartBuilder = async (db, req, now) =>
   (await import("../charts/index.js")).buildChart(db, req, now);
 
+/** The one picture of a message: a chart or an exercise card. */
 export interface ChartSlot {
   chart: PendingChart | null;
 }
@@ -27,7 +28,7 @@ export async function readRenderChart(
   slot: ChartSlot,
   build: ChartBuilder = lazyBuild,
 ): Promise<ReadResult> {
-  if (slot.chart) return refuse("one chart per message");
+  if (slot.chart) return refuse("one picture per message");
   let req: ChartRequest;
   if (input.metric === "volume") {
     req = { kind: "volume", weeks: input.weeks };

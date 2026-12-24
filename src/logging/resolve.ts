@@ -12,6 +12,7 @@ import { acceptedHspuStep } from "../progression/load-history.js";
 import { ensureSuggestions } from "../progression/store.js";
 import { type ChartBuilder, type ChartSlot, readRenderChart } from "../queries/chart-tool.js";
 import { readAlternatives, readExerciseHistory, readSession } from "../queries/read-tools.js";
+import { type CardBuilder, readShowExercise } from "../queries/show-tool.js";
 import { type CatalogExercise, type LadderStep, loadCatalog, loadLadder } from "./catalog.js";
 import type { Db, Q } from "./db.js";
 import { dateLabel, describeEntries } from "./describe.js";
@@ -787,6 +788,8 @@ export interface BackendOptions {
   openPending?: { summary: string } | null;
   /** Test seam: replace the chart builder (loaded lazily by default). */
   buildChart?: ChartBuilder;
+  /** Test seam: replace the exercise card builder (loaded lazily by default). */
+  buildCard?: CardBuilder;
 }
 
 export function createLoggingBackend(
@@ -807,6 +810,7 @@ export function createLoggingBackend(
     getExerciseHistory: (input) => readExerciseHistory(db, clock(), input),
     getAlternatives: (input) => readAlternatives(db, input, clock()),
     renderChart: (input) => readRenderChart(db, clock(), input, slot, options.buildChart),
+    showExercise: (input) => readShowExercise(db, clock(), input, slot, options.buildCard),
     takeChart: () => slot.chart,
     stageSaveMemory: async (input) => stageSaveMemory(input),
     stageReadiness: async (input) => stageReadiness(input, clock()),

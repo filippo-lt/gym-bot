@@ -20,6 +20,7 @@ import type {
   RenderChartInput,
   SaveMemoryInput,
   SetBandKgInput,
+  ShowExerciseInput,
   SkipItemsInput,
   StagedAction,
   SwapExerciseInput,
@@ -36,6 +37,7 @@ type Call =
   | { tool: "get_session"; input: GetSessionInput }
   | { tool: "get_exercise_history"; input: GetExerciseHistoryInput }
   | { tool: "get_alternatives"; input: GetAlternativesInput }
+  | { tool: "show_exercise"; input: ShowExerciseInput }
   | { tool: "save_memory"; input: SaveMemoryInput }
   | { tool: "log_readiness"; input: LogReadinessInput }
   | { tool: "log_bodyweight"; input: LogBodyweightInput }
@@ -156,6 +158,18 @@ function recordingBackend() {
           sessions: 6,
         },
         fallbackHtml: "<b>Chart</b>",
+      };
+    },
+    async showExercise(input) {
+      calls.push({ tool: "show_exercise", input });
+      return {
+        facts: {
+          found: true,
+          picture: "will be sent after your reply",
+          name: input.exercise.said,
+          tips: ["Elbows point back, not out"],
+        },
+        fallbackHtml: null,
       };
     },
     async getAlternatives(input) {

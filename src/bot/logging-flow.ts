@@ -69,6 +69,7 @@ import { applySwapAnswer, swapQuestion } from "../plan/swap-stage.js";
 import { undoPlanChange } from "../plan/undo.js";
 import { refreshUserState } from "../progression/store.js";
 import type { ChartBuilder } from "../queries/chart-tool.js";
+import type { CardBuilder } from "../queries/show-tool.js";
 import { clampTimeout } from "../runtime/deadline.js";
 import {
   MAX_VOICE_SECONDS,
@@ -156,6 +157,8 @@ export interface FlowDeps {
   media?: MediaSource;
   /** Test seam: replace the chart builder used by the render_chart tool. */
   buildChart?: ChartBuilder;
+  /** Test seam: replace the card builder used by the show_exercise tool. */
+  buildCard?: CardBuilder;
 }
 
 const VOICE_MAX_BYTES = 20 * 1024 * 1024;
@@ -721,6 +724,7 @@ export function createFlow(deps: FlowDeps): Flow {
     const backend = createLoggingBackend(db, now, {
       openPending: context.pending,
       buildChart: deps.buildChart,
+      buildCard: deps.buildCard,
     });
     let result: Awaited<ReturnType<typeof runIntent>>;
     try {
@@ -767,13 +771,13 @@ export function createFlow(deps: FlowDeps): Flow {
       const sendChart = async (prefix = "") => {
         if (!chart) return;
         try {
-          await ctx.replyWithPhoto(new InputFile(chart.png, "chart.png"), {
+          await ctx.replyWithPhoto(new InputFile(chart.png, chart.filename ?? "chart.png"), {
             caption: prefix + chart.caption,
             ...HTML,
           });
         } catch (error) {
           console.error("chart: photo failed", error instanceof Error ? error.name : "");
-          await trySendFallback(() => send(ctx, CHART_FAILED));
+          await trySendFallback(() => send(ctx, chart.failureText ?? CHART_FAILED));
         }
       };
       // Nothing else to say: the photo and its caption are the whole answer.

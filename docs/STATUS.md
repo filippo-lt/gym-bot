@@ -4,6 +4,10 @@ Where GymBot stands, what is still open, and what comes next. Update this file a
 
 _Last updated: 19 Oct 2026 (M6–M9 live-tested in Telegram Web on Mon 19 Oct; fixes for what it found are in a PR to `dev`, not deployed yet)._
 
+## Show an exercise: picture and form tips (24 Dec 2026): in a PR, not deployed
+
+`/show dips`, `/show` (today's exercises as buttons) and "show me how to do a face pull" send a picture card with form tips (design: `docs/superpowers/specs/2026-12-24-show-exercise-design.md`). No migration, no new env var. **After the deploy, run `pnpm telegram:setup <url>`** so `/show` appears in the command menu. The new exercises of the list below are only found once `pnpm exercises:seed` has run.
+
 ## Exercise list and front lever steps (24 Dec 2026): in a PR, not deployed
 
 About 100 exercises the bot and the plan writer know, and the front lever as one exercise per position (design: `docs/superpowers/specs/2026-12-24-exercise-list-design.md`). No migration. **After the deploy, run `pnpm exercises:seed` on production** (`--dry-run` first), only with the owner's OK. The three new equipment steps (kettlebell 4 kg, weight-stack machine 5 kg, plate-loaded machine 5 kg) are guesses to confirm.
