@@ -20,6 +20,8 @@ _Last updated: 19 Oct 2026 (M6–M9 live-tested in Telegram Web on Mon 19 Oct; f
 | 8 | Morning message + charts | live (tested 19 Oct; Friday class card not tried) | #13, #15 |
 | 9 | Hardening (cost guard review, weekly backup, restore from backup, tool-failure messages) | live (tested 19 Oct; Sunday job on 25 Oct) | #14, #15 |
 
+Outside the milestones: an offline prototype of a Claude Managed Agent that drafts the next 12-week plan (`src/plan-agent/`, `docs/PLAN-AGENT.md`). No real run was made yet.
+
 ## What happened, in short
 
 - **M3 rollout (18 Oct).** Free text hung in production. Cause: postgres-js pipelining on the Supabase transaction pooler (6543). `max_pipeline: 0` broke transactions (#4). Fixed for good by moving the runtime to the session pooler (5432); `dbEnv` now rejects 6543 (#5).

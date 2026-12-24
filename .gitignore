@@ -11,3 +11,6 @@ dist
 
 # Generated backups (never commit)
 /backups/
+
+# Plan agent work directory (drafts, inputs, run results)
+/.plan-agent/
