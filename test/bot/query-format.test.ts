@@ -206,6 +206,7 @@ describe("nextItem and formatNext", () => {
     if (first.kind !== "item") return;
     expect(first.position).toBe(1);
     expect(formatNext(first)).toContain("<b>Next up</b> · 1 of");
+    expect(formatNext(first)).toContain("📝 Prime shoulders and scapulae without fatigue.");
   });
 
   it("skips done and skipped items, counts modified as settled", () => {

@@ -193,7 +193,7 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 
 ### 5.6 Morning message
 - 06:00 Europe/Rome on training days (Mon–Fri). Quiet on Sat/Sun.
-- Content: week + phase, day focus, exercises with sets × reps and suggested load (or "baseline — tell me your weight"), estimated duration, and any Friday adjustment from Thursday. Short.
+- Content: week + phase, day focus, exercises with sets × reps and suggested load (or "baseline — tell me your weight"), estimated duration, and any Friday adjustment from Thursday, plus the plan's coaching note under each open exercise (📝, never cut; on a swapped exercise it starts with the planned exercise's name; `/today`, `/session` and `/next` show the same). Short.
 - Built in M8 (design: `docs/superpowers/specs/2026-10-18-m8-morning-charts-design.md`):
   - Sent by the 15-min tick when Rome time is 06:00–10:00 Mon–Fri; a missed morning is not sent after 10:00. Skipped when something is already logged for the day, before the plan starts and after it ends, except one "plan finished" message on the first weekday after the plan.
   - The text is exactly `/today` at that moment (greeting on top, the 😴 / 🙂 / 💪 buttons at the bottom), so rendering it freezes the day's readiness like a 06:00 `/today`.

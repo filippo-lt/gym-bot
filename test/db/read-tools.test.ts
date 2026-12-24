@@ -55,6 +55,15 @@ describe("backend.getSession", () => {
     expect(r.fallbackHtml).toContain("Week 1");
   });
 
+  it("each item carries the coaching note as plain text, or null", async () => {
+    await sql`update planned_items set note = '*stop if <pain>' where plan_name = 'Bench press'`;
+    const r = await createLoggingBackend(db, MON).getSession({});
+    const f = r.facts as { items: { name: string; plan_note: string | null }[] };
+    expect(f.items.find((i) => i.name === "Bench press")?.plan_note).toBe("stop if <pain>");
+    expect(f.items.find((i) => i.name === "Cable row")?.plan_note).toBeNull();
+    expect(r.fallbackHtml).toContain("📝 stop if &lt;pain&gt;");
+  });
+
   it("yesterday, tomorrow, a date and a weekday of this week", async () => {
     const b = createLoggingBackend(db, WED);
     const date = async (input: object) =>

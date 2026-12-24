@@ -10,6 +10,7 @@ import {
   formatSession,
   formatToday,
   formatWeek,
+  planNote,
   TELEGRAM_MESSAGE_LIMIT,
 } from "../../src/bot/format.js";
 import { DAY_FOCUS } from "../../src/bot/session.js";
@@ -38,6 +39,127 @@ describe("swapped item", () => {
   });
 });
 
+describe("coaching notes", () => {
+  const only = (patch: Partial<ReturnType<typeof sessionFor>["items"][number]>) => {
+    const s = sessionFor(5, "tue", "2026-10-27");
+    const first = s.items.find((i) => i.planName === "Bench press");
+    if (!first) throw new Error("no item");
+    return { ...s, items: [{ ...first, ...patch }] };
+  };
+  const noteLines = (out: string) => out.split("\n").filter((l) => /📝|⚠️/.test(l));
+
+  it("is the last line of an open item, after the fallback and the extras", () => {
+    const s = sessionFor(11, "mon", "2026-12-07");
+    const lines = formatToday(s).split("\n");
+    const extra = lines.findIndex((l) => l.startsWith("   + "));
+    expect(extra).toBeGreaterThan(0);
+    expect(lines[extra + 1]).toBe(
+      "   📝 Only use added weight once you own ~6 clean bodyweight reps. Otherwise use bodyweight 4×4–6 or assisted 4×6.",
+    );
+    expect(lines[extra - 1]).toContain("Not at 6 clean reps yet");
+  });
+
+  it.each(["done", "skipped", "modified"] as const)("is not shown on a %s item", (status) => {
+    expect(noteLines(formatToday(only({ status })))).toEqual([]);
+  });
+
+  it("escapes HTML, drops a leading * and skips an empty note", () => {
+    expect(noteLines(formatToday(only({ note: "*stop if <pain> & stiffness" })))).toEqual([
+      "   📝 stop if &lt;pain&gt; &amp; stiffness",
+    ]);
+    for (const note of [null, "", " * "]) {
+      expect(noteLines(formatToday(only({ note })))).toEqual([]);
+    }
+  });
+
+  it("is never cut", () => {
+    const note = "stop when it hurts ".repeat(20).trim();
+    expect(noteLines(formatToday(only({ note })))).toEqual([`   📝 ${note}`]);
+  });
+
+  const facePull = { options: [{ slug: "face_pull", name: "Face pull" }] };
+
+  it("names the original exercise after a swap for the day", () => {
+    const out = formatToday(only({ ...facePull, note: "n", swappedFrom: "Bench press" }));
+    expect(noteLines(out)).toEqual(["   📝 Bench press: n"]);
+  });
+
+  it("names the original exercise after a swap for the rest of the plan", () => {
+    const out = formatToday(only({ ...facePull, note: "n" }));
+    expect(noteLines(out)).toEqual(["   📝 Bench press: n"]);
+    expect(
+      planNote({ ...facePull, note: "n", planName: "Weighted pull-up*", swappedFrom: null }),
+    ).toBe("Weighted pull-up: n");
+  });
+
+  it("keeps the plan's exercise when both swaps are stacked", () => {
+    const item = { ...facePull, note: "n", planName: "Bench press", swappedFrom: null };
+    expect(planNote({ ...item, swappedFrom: "Lateral raise" })).toBe("Bench press: n");
+    const back = { ...item, options: [{ slug: "bench_press", name: "Bench press" }] };
+    expect(planNote({ ...back, swappedFrom: "Face pull" })).toBe("n");
+  });
+
+  it("has no prefix on an OR item with one option swapped for the rest of the plan", () => {
+    const item = {
+      planName: "Cable / machine row",
+      options: [
+        { slug: "cable_row", name: "Cable row" },
+        { slug: "face_pull", name: "Face pull" },
+      ],
+      note: "n",
+      swappedFrom: null,
+    };
+    expect(planNote(item)).toBe("n");
+  });
+
+  it("names the replaced option when an OR item is swapped for the day", () => {
+    expect(
+      planNote({
+        planName: "Cable / machine row",
+        options: [{ slug: "face_pull", name: "Face pull" }],
+        note: "n",
+        swappedFrom: "Machine row",
+      }),
+    ).toBe("Machine row: n");
+  });
+
+  it("is hidden with its item", () => {
+    const s = only({ note: "secret note" });
+    const advice = {
+      items: new Map([[s.items[0]?.plannedItemId, { hidden: true, suggestions: {} }]]),
+      exercises: {},
+      levelKinds: [],
+      level: "GREEN",
+    } as unknown as Parameters<typeof formatToday>[1];
+    expect(formatToday(s, advice)).not.toContain("secret note");
+  });
+
+  it("every session of the first plan fits uncut, with whole notes and balanced HTML", () => {
+    const days = ["mon", "tue", "wed", "thu", "fri"] as const;
+    let longest = 0;
+    for (const w of plan.weeks) {
+      for (const d of days) {
+        const thursdays =
+          d === "fri"
+            ? [{ heavy: ["pull", "push", "legs"] as ("pull" | "push" | "legs")[] }, undefined]
+            : [undefined];
+        for (const thursday of thursdays) {
+          const s = sessionFor(w.week, d, w.start_date, { thursday });
+          const out = formatToday(s);
+          longest = Math.max(longest, out.length);
+          for (const item of s.items.filter((i) => i.subItem === 0 && i.note)) {
+            expect(out).toContain(esc(planNote(item) ?? "missing"));
+          }
+          for (const tag of ["b", "i"]) {
+            expect(out.split(`<${tag}>`).length).toBe(out.split(`</${tag}>`).length);
+          }
+        }
+      }
+    }
+    expect(longest).toBeLessThan(4000);
+  });
+});
+
 describe("formatToday", () => {
   it("W5 Monday", () => {
     expect(formatToday(sessionFor(5, "mon", "2026-10-26"))).toMatchSnapshot();
@@ -50,6 +172,8 @@ describe("formatToday", () => {
     expect(out).toMatchSnapshot();
     expect(out).toContain("Thursday class: heavy PULL, PUSH");
     expect(out.match(/⚠️/g)?.length).toBe(2);
+    expect(out).toContain("⚠️ If Thursday pull was heavy: reduce to 1–2 easy sets or skip.");
+    expect(out).toContain("📝 Main Friday lower-body strength.");
   });
 
   it("Friday not reported has no warnings", () => {

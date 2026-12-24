@@ -5,14 +5,19 @@ exports[`formatToday > Friday with heavy pull + push 1`] = `
 Thursday class: heavy PULL, PUSH
 
 1. <b>Full-body warm-up</b> — 5 min easy bike + squat/press/row ramp-up sets
+   📝 No fatigue; just prepare the patterns.
 2. <b>Squat or hack squat</b> — 3 × 6 · RIR 1–2
+   📝 Main Friday lower-body strength. If Thursday legs were heavy: reduce to 2 easy sets.
 3. <b>Incline DB bench</b> — 3 × 8–10 · RIR 1–3
    ⚠️ If Thursday push was heavy: reduce to 1–2 easy sets or skip.
 4. <b>Cable row or machine row</b> — 3 × 8–10 · RIR 1–3
    ⚠️ If Thursday pull was heavy: reduce to 1–2 easy sets or skip.
 5. <b>Bulgarian split squat</b> — 2 × 8/leg · RIR 1–3
+   📝 If Thursday legs were heavy: skip.
 6. <b>Face pull</b> — 2 × 12–15 · RIR 1–3
+   📝 Scapular/rear-delt health.
 7. <b>Triceps extension</b> — 2 × 8–12 · RIR 1–3
+   📝 Optional; choose one and rotate as desired.
 
 ≈ 43–44 min"
 `;
@@ -22,12 +27,19 @@ exports[`formatToday > W4 Tuesday deload 1`] = `
 🟢 Deload week: keep it easy.
 
 1. <b>Push + handstand warm-up</b> — Wrist rocks · scap push-ups · wall slides · shoulder CARs
+   📝 Prepare wrists and overhead position.
 2. <b>Handstand</b> — 4–5 min easy
+   📝 Stay fresh; this is practice, not conditioning.
 3. <b>HSPU — your current step</b> — 2 × 3 · easy
+   📝 Advance only after two clean sessions at the current progression.
 4. <b>Overhead press</b> — 2 × 6 · RIR 3–4 · light
+   📝 3–4 RIR.
 5. <b>Bench press</b> — 2 × 6 · RIR 3–4 · light
+   📝 Keep it easy.
 6. <b>Squat or hack squat</b> — 2 × 6 · RIR 3–4 · easy
+   📝 3–4 RIR.
 7. <b>Lateral raise</b> — 1 × 12–15 · RIR 3–4 (optional)
+   📝 Skip freely.
 
 ≈ 40–42 min"
 `;
@@ -36,12 +48,18 @@ exports[`formatToday > W5 Monday 1`] = `
 "<b>Week 5 · Strength</b> · Mon 26 Oct — Pull + hinge
 
 1. <b>Pull warm-up</b> — Dead hang 2×25s · scapular pull-up 2×8…
+   📝 Prime shoulders and scapulae without fatigue.
 2. <b>Pull-up (weighted)</b> — 4 × 3 · RIR 1–2
    <i>Not at 6 clean reps yet → bodyweight 4 × 4–6 (or assisted 4 × 6)</i>
+   📝 Only use added weight once you own ~6 clean bodyweight reps. Otherwise use bodyweight 4×4–6 or assisted 4×6.
 3. <b>Ring row (Australian pull-up)</b> — 3 × 6–8
+   📝 No momentum; chest stays planted.
 4. <b>Romanian deadlift</b> — 3 × 6 · RIR 1–2
+   📝 1–2 RIR; hinge cleanly, do not chase fatigue.
 5. <b>Lat pulldown</b> — 2 × 8–12 · RIR 1–3
+   📝 Different stimulus from pull-ups; stop short of failure.
 6. <b>Hanging leg raise or hanging knee raise</b> — 2–3 × 8–12
+   📝 Drop first when time or recovery is poor.
 
 ≈ 40–48 min"
 `;

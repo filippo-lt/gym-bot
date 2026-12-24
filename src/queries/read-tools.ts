@@ -12,6 +12,7 @@ import {
   formatSession,
   fridayText,
   HEAVY_TAGS,
+  planNote,
   weekRange,
 } from "../bot/format.js";
 import {
@@ -175,6 +176,7 @@ export async function readSession(db: Db, now: Date, input: GetSessionInput): Pr
           prescription: i.prescriptionRaw,
           rir: range(i.rirMin, i.rirMax),
           status: i.status,
+          plan_note: planNote(i),
           fallback:
             i.fallback && !advice?.items.get(i.plannedItemId)?.pullup
               ? fallbackLine(i.fallback)
