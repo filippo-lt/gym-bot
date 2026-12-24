@@ -117,3 +117,8 @@ export const webhookEnv = memoize("webhook", webhookSchema);
 export const aiEnv = memoize("ai", aiSchema);
 export const sttEnv = memoize("speech-to-text", sttSchema);
 export const cronEnv = memoize("cron", cronSchema);
+/** For `pnpm plan:agent run`, which needs the key and nothing else. */
+export const anthropicKeyEnv = memoize(
+  "anthropic",
+  z.object({ ANTHROPIC_API_KEY: requiredString("ANTHROPIC_API_KEY") }),
+);

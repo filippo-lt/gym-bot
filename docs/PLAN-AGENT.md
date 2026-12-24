@@ -1,0 +1,128 @@
+# Plan agent (prototype)
+
+A Claude Managed Agent writes a draft of the next 12-week training plan. You read the draft and
+decide. It is not connected to Telegram, the database or production.
+
+## Flow
+
+```mermaid
+flowchart TD
+  A[Training export + goals] --> B[Host: summary.json, allowed.json, checker]
+  B --> C[Upload files, start one session with a cost cap]
+  C --> D[Agent reads the files and writes a generator script]
+  D --> E[Agent runs the checker and fixes errors]
+  E --> F[Grader scores the draft against the rubric, max 3 rounds]
+  F -->|needs work| D
+  F --> G[Host downloads plan.json and rationale.md]
+  G --> H{Host runs the checker again}
+  H -->|fail| I[Not usable]
+  H -->|pass or needs_review| J[You read it]
+```
+
+The agent's sandbox has no internet and no secrets. Web search and web fetch are off.
+
+## Commands
+
+```bash
+pnpm plan:agent sample                  # made-up history → .plan-agent/sample-export.json
+pnpm plan:agent prepare [--export f] [--goals f]   # every file the agent would get → .plan-agent/prepared/
+pnpm plan:agent check <plan.json> [--new new-exercises.json] [--context context.json]
+pnpm plan:agent run --export f [--goals f] --spend [--budget 3] [--model …] [--allow-real-data]
+```
+
+`sample`, `prepare` and `check` are offline and free.
+
+`run` needs `ANTHROPIC_API_KEY` and costs money. Results go to `.plan-agent/runs/<session>/`:
+`plan.json`, `rationale.md`, `new-exercises.json` (only if proposed), `check.json` and
+`metrics.json` (times, tokens, cost, grader results). The Console link is printed at the start.
+
+The agent and environment are created once. Their ids are in `.plan-agent/state.json`. If you
+delete them in the Console, delete this file too.
+
+## Inputs
+
+The export holds the goals, the constraints and the logged history. The format is in
+`src/plan-agent/export-schema.ts`. Two constraints are optional:
+
+- `min_session_min`: the shortest session you want, at most `max_session_min`. It is only guidance
+  for the agent. The checker does not enforce it.
+- `week_template`: per day (Monday to Friday, each optional) a `focus` text, `must_have` tags and
+  optionally `only` tags. The tags are the ones of the plan names in `allowed.json`.
+
+`--goals f` takes a JSON file `{ "synthetic": …, "goals": …, "constraints": … }`, with the same
+parts as in the export. It replaces the goals and constraints of the export. The data counts as
+made up only if both files say `synthetic: true`. So real goals with made-up history still need
+`--allow-real-data`. Without `--export`, `prepare` uses the sample.
+
+The files the agent reads are written compactly, to lower the cost. In its copy of the export a
+missing field means null. In `previous-plan.json` only week 1 has full rows; later rows are arrays
+in the order of `row_fields`.
+
+## Readiness, not dates
+
+The bot does not move you to a harder skill position. So the agent may only propose positions you
+can train from week 1. It progresses seconds or reps within each, and writes the next position and
+a measurable gate in the proposal's `next_step` and in the row notes. You decide when you pass the
+gate. For HSPU it names only a step you can do today, and uses a "current step" phrase for harder
+work.
+
+## Cost
+
+Each run has a hard cap, by default **$3** (list price). The cap is checked before each model
+request, so the last request can go a little over it. The first real run cost $2.84. After 45 minutes the command asks the session
+to stop, and warns you if it still runs.
+
+If you stop the command with Ctrl-C, the session keeps running until it finishes or reaches the
+cap. You can stop it in the Console.
+
+## Your data
+
+Anthropic keeps session transcripts and uploaded files until you delete them. The command does not
+delete them. For real history you must add `--allow-real-data`. Never commit real history: the
+repo is public.
+
+Every run, also with made-up history, uploads the current plan from `seed/` (it is already public)
+without its site address.
+
+There is no tool yet that builds an export from the database.
+
+## Checker result
+
+- `fail`: there is at least one error.
+- `needs_review`: no errors, but some items need your yes (for example "current HSPU step" rows,
+  max-rep tests, a new exercise, a volume drop).
+- `pass`: nothing to review.
+
+Checks on top of the plan import:
+
+| Code | Kind | Meaning |
+|---|---|---|
+| `day_focus_missing` | error | Outside Test weeks, a templated day has no row with a `must_have` tag. |
+| `day_focus_other` | error | A day with `only` has a row with none of those tags, also in Test weeks. |
+| `hspu_step_back` | error | In a training week, a named HSPU step is below one of an earlier week. "Current step" rows are not compared. |
+| `proposal_next_step` | error | A new skill position has no `next_step`. |
+| `position_by_date` | error | A new skill position is not used in week 1. |
+| `volume_drop` | review | A training week has over 20% fewer hard sets than the last one. |
+
+The checker cannot know which position you can do today, so check that yourself.
+
+A training week is a week that is not Deload or Test. The report also prints sets per muscle group
+for each week.
+
+A new skill works as one exercise per position (for example tuck and advanced tuck front lever),
+because the only ladder is HSPU. The checker does not count timed holds as hard sets; it lists
+them apart.
+
+The checker reads the plan with the same code as the real plan import. It does not judge if the
+training is good, and it does not read `rationale.md`. That is your job.
+
+## What the first run showed
+
+One real run with made-up history worked from start to end: 0 checker errors, 7.5 minutes, $2.84. See
+[PLAN-AGENT-RUN.md](PLAN-AGENT-RUN.md). Not proven yet: real history, and how much cost and time
+change between runs.
+
+## After a good draft
+
+Nothing is seeded. Later work: you review the draft, answer the review items in an overrides file,
+add any new exercise to `exercise-catalog.ts`, and load it as a new plan.
