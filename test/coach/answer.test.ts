@@ -7,6 +7,7 @@ import {
   hasLoad,
   hasPainWord,
   PAIN_LINE,
+  PAIN_LINE_IT,
 } from "../../src/coach/answer.js";
 
 describe("loads", () => {
@@ -44,6 +45,8 @@ describe("numbers", () => {
     "scendi in 3 secondi",
     "at 90°",
     "1,5 metri",
+    "soreness peaks 24 to 48 hours later",
+    "passa in 2-3 giorni",
   ])("allows the technique number in %s", (text) => {
     expect(answerAllowed(text, [])).toBe(true);
   });
@@ -107,6 +110,15 @@ describe("coachAnswer", () => {
     expect(coachAnswer({ ...base, reply: null }).text).toContain("Common mistake");
     const none = { pain: false, fallback: null };
     expect(coachAnswer({ ...base, reply: null, read: none }).text).toBe(COACH_SORRY);
+  });
+
+  it("adds the pain line in Italian to an Italian question", () => {
+    const text = coachAnswer({
+      ...base,
+      reply: "Polsi dritti.",
+      message: "mi fa male il polso",
+    }).text;
+    expect(text).toBe(`Polsi dritti.\n\n${PAIN_LINE_IT}`);
   });
 
   it("adds the pain line last and once", () => {

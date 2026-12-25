@@ -5,6 +5,7 @@
  */
 import { and, asc, desc, eq, gte, lte } from "drizzle-orm";
 import { historyLine } from "../bot/query-format.js";
+import { volumeSeries } from "../charts/series.js";
 import { classLogs, logGroups } from "../db/schema/log.js";
 import { exercises } from "../db/schema/plan.js";
 import { reviews } from "../db/schema/review.js";
@@ -91,6 +92,7 @@ export async function readCoachFacts(
       found: true,
       ...(target ? { exercise: await exerciseFacts(db, today, target, nextDays) } : {}),
       last_14_days: await recentDays(db, index, past, pastDays, today),
+      hard_sets_last_28_days: await hardSets(db, index, today),
       next_7_days: nextDays.flatMap((d) => {
         if (d.kind !== "day") return [];
         const names = unique(
@@ -178,6 +180,34 @@ async function recentDays(db: Db, index: PlanEnv, dates: string[], days: PlanDay
       .filter(([, level]) => level === "YELLOW" || level === "RED")
       .map(([date, level]) => `${dateLabel(date)} ${level}`),
   };
+}
+
+/** Logged hard sets per muscle group, for "enough back compared to chest?". */
+async function hardSets(db: Db, index: PlanEnv, today: string): Promise<Record<string, number>> {
+  const from = addDays(today, 1 - HISTORY_DAYS);
+  const logged = await db
+    .selectDistinct({ id: exercises.id, group: exercises.muscleGroup })
+    .from(logGroups)
+    .innerJoin(exercises, eq(exercises.id, logGroups.exerciseId))
+    .where(and(gte(logGroups.sessionDate, from), lte(logGroups.sessionDate, today)))
+    .orderBy(asc(exercises.id));
+  const ids = logged.map((e) => e.id);
+  const infos = await loadExerciseInfos(db, ids);
+  const recs = await loadSessionRecs(db, index, infos, ids, addDays(today, 1));
+  const cells = volumeSeries(
+    logged.flatMap((e) =>
+      (recs.get(e.id) ?? [])
+        .filter((r) => r.date >= from)
+        .map((r) => ({
+          week: 1,
+          muscleGroup: e.group,
+          type: (infos[e.id] as NonNullable<(typeof infos)[number]>).type,
+          sets: r.sets.length,
+        })),
+    ),
+    1,
+  );
+  return Object.fromEntries(cells.map((c) => [c.muscleGroup, c.sets]));
 }
 
 async function lastReview(db: Db, now: Date) {

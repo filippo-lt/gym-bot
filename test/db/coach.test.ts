@@ -74,10 +74,13 @@ describe("readCoachFacts", () => {
     const facts = r.facts as {
       last_14_days: { planned_days_not_logged: string[] };
       next_7_days: unknown[];
+      hard_sets_last_28_days: Record<string, number>;
     };
     expect(facts.last_14_days.planned_days_not_logged).toContain("Tue 29 Sep");
     expect(facts.last_14_days.planned_days_not_logged).not.toContain("Mon 5 Oct");
     expect(facts.next_7_days.length).toBeGreaterThan(0);
+    // Two squat sessions in the last 28 days; the one of 1 September is older.
+    expect(Object.values(facts.hard_sets_last_28_days)).toEqual([6]);
     expect(r.fallback).toContain("Common mistake:");
     expect(JSON.stringify(r.facts)).not.toContain(MARK);
   });

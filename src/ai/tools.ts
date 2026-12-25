@@ -104,7 +104,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "get_coach_facts",
     description:
-      "Read-only. The facts for a coaching question: 'why do I feel X in my Y?', 'should my knees ...?', 'is it normal that ...?', 'I feel it in my ...'. Returns the last 14 and next 7 days of training, the last coach review, and for one exercise its tips, common mistake, saved limitations, last sessions and planned dates. Give exercise only when the question is about one (said = the user's words, slug only when sure). pain = true when the user mentions pain or something hurting. You then answer in text. Not for 'show me X' or 'how do I do X' (show_exercise).",
+      "Read-only. The facts for a coaching question: 'why do I feel X in my Y?', 'should my knees ...?', 'is it normal that ...?', 'I feel it in my ...', 'do I train back enough compared to chest?'. Returns the last 14 and next 7 days of training, the hard sets per muscle group of the last 28 days, the last coach review, and for one exercise its tips, common mistake, saved limitations, last sessions and planned dates. Give exercise only when the question is about one (said = the user's words, slug only when sure). pain = true when the user mentions pain or something hurting. You then answer in text. Not for 'show me X' or 'how do I do X' (show_exercise).",
     input_schema: inputSchema(getCoachFactsInputSchema),
   },
   {

@@ -6,7 +6,7 @@ _Last updated: 25 Dec 2026 (training reviews live; coach questions built)._
 
 ## Coach questions (25 Dec 2026): PR to `dev`, not deployed
 
-"Why do I feel X in Y?", "should my knees pass my toes?" and similar get a short text answer in chat (design: `docs/superpowers/specs/2026-12-25-coach-questions-design.md`). No migration, no new env var. `pnpm test:golden` has not been run for it (5 cases added); `pnpm coach:samples --spend` has not been run, and the owner rates its answers before the release; not tested in Telegram. Also: `pnpm backup` now puts the Rome time in the file names and never overwrites.
+"Why do I feel X in Y?", "should my knees pass my toes?" and similar get a short text answer in chat (design: `docs/superpowers/specs/2026-12-25-coach-questions-design.md`). No migration, no new env var. `pnpm test:golden` has not been run for it (5 cases added); `pnpm coach:samples --spend` ran once on 25 Dec ($0.29, 21 answers); four weak points were fixed after it (length, hours and days as numbers, back/chest balance, Italian pain line), and the owner is rating the answers before the release; not tested in Telegram. Also: `pnpm backup` now puts the Rome time in the file names and never overwrites.
 
 ## Training reviews (25 Dec 2026): live (PRs #39, #40)
 

@@ -9,6 +9,8 @@ import { normalizeAlias } from "../logging/memory.js";
 import type { PromptContext, ReadRecord } from "../logging/types.js";
 
 export const PAIN_LINE = "Stop if the pain is sharp or getting worse, and see a professional.";
+export const PAIN_LINE_IT =
+  "Fermati se il dolore è forte o peggiora, e rivolgiti a un professionista.";
 export const COACH_SORRY = "Sorry, I can't answer that well. Try asking about one exercise.";
 const MAX_ANSWER_CHARS = 3000;
 
@@ -36,7 +38,7 @@ const LOAD_FACT = new RegExp(
 );
 /** A time, a length or an angle, ranges included ("2-3 seconds", "tra 30 e 45 gradi"). */
 const TECHNIQUE = new RegExp(
-  String.raw`(?<![\d.,])(?:(?:between|tra|fra)\s+${NUM}\s+(?:and|e)\s+|${NUM}\s*(?:-|–|to|or|a|o)\s*)?${NUM}[\s-]*(?:(?:seconds?|secs?|s|second[oi]|minutes?|mins?|minut[oi]|mm|cms?|millimet(?:er|re)s?|millimetri|centimet(?:er|re)s?|centimetri|met(?:er|re)s?|metr[oi]|inch(?:es)?|pollic[ei]|degrees?|deg|grad[oi])(?![\p{L}\p{N}])|°)`,
+  String.raw`(?<![\d.,])(?:(?:between|tra|fra)\s+${NUM}\s+(?:and|e)\s+|${NUM}\s*(?:-|–|to|or|a|o)\s*)?${NUM}[\s-]*(?:(?:seconds?|secs?|s|second[oi]|minutes?|mins?|minut[oi]|hours?|or[ae]|days?|giorn[oi]|weeks?|settiman[ae]|mm|cms?|millimet(?:er|re)s?|millimetri|centimet(?:er|re)s?|centimetri|met(?:er|re)s?|metr[oi]|inch(?:es)?|pollic[ei]|degrees?|deg|grad[oi])(?![\p{L}\p{N}])|°)`,
   "giu",
 );
 
@@ -52,7 +54,7 @@ export function answerAllowed(answer: string, sources: string[]): boolean {
 }
 
 /** Whole words only, on normalized text. */
-const PAIN_WORDS = [
+const PAIN_WORDS_EN = [
   "pain",
   "pains",
   "painful",
@@ -66,6 +68,8 @@ const PAIN_WORDS = [
   "backache",
   "headache",
   "twinge",
+];
+const PAIN_WORDS_IT = [
   "bruciore",
   "dolore",
   "dolori",
@@ -86,10 +90,13 @@ const PAIN_WORDS = [
   "mal di",
 ];
 
-export function hasPainWord(text: string): boolean {
+function hasWord(text: string, list: readonly string[]): boolean {
   const words = ` ${normalizeAlias(text)} `;
-  return PAIN_WORDS.some((w) => words.includes(` ${w} `));
+  return list.some((w) => words.includes(` ${w} `));
 }
+
+export const hasPainWord = (text: string): boolean =>
+  hasWord(text, PAIN_WORDS_EN) || hasWord(text, PAIN_WORDS_IT);
 
 export function guideFallback(
   name: string,
@@ -129,5 +136,6 @@ export function coachAnswer(input: {
 /** The pain line goes last, once. */
 export function withPainLine(body: string, read: CoachRead, message: string): string {
   if (!read.pain && !hasPainWord(message)) return body;
-  return `${body.replaceAll(PAIN_LINE, "").trim()}\n\n${PAIN_LINE}`.trim();
+  const line = hasWord(message, PAIN_WORDS_IT) ? PAIN_LINE_IT : PAIN_LINE;
+  return `${body.replaceAll(line, "").trim()}\n\n${line}`.trim();
 }
