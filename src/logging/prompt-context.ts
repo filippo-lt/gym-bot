@@ -17,7 +17,7 @@ import type { PromptContext, PromptStatic } from "./types.js";
 export const LAST_SAVED_LIMIT = 3;
 export const LAST_SAVED_WINDOW_MS = 6 * 3600 * 1000;
 
-/** About 1,500 tokens (SPEC 5.6e). Aliases and limitations/preferences each have their own block. */
+/** About 1,500 tokens (SPEC 5.6e). Aliases and goals/limitations/preferences each have their own block. */
 export const ALIAS_CHAR_CAP = 6000;
 export const MEMORY_CHAR_CAP = 6000;
 
@@ -77,7 +77,7 @@ export async function buildPromptContext(
   const memory: PromptContext["memory"] = [];
   let memChars = 0;
   for (const m of await listMemory(db)) {
-    if (m.kind !== "limitation" && m.kind !== "preference") continue;
+    if (m.kind !== "limitation" && m.kind !== "preference" && m.kind !== "goal") continue;
     memChars += m.kind.length + m.content.length + 4;
     if (memChars > MEMORY_CHAR_CAP) break;
     memory.push({ kind: m.kind, content: m.content });

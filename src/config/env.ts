@@ -109,6 +109,15 @@ const cronSchema = z.object({
   CRON_SECRET: z.string({ error: "missing" }).min(32, "CRON_SECRET must be at least 32 characters"),
 });
 
+const coachSchema = z.object({
+  ANTHROPIC_API_KEY: requiredString("ANTHROPIC_API_KEY"),
+  COACH_MODEL: z.preprocess(emptyToUndefined, z.string().default("claude-opus-5-6")),
+  COACH_MONTHLY_USD_CAP: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number("must be a number").nonnegative("must not be negative").default(10),
+  ),
+});
+
 export const dbEnv = memoize("database", dbSchema);
 export const restoreEnv = memoize("restore", restoreSchema);
 export const telegramEnv = memoize("telegram", telegramSchema);
@@ -117,6 +126,7 @@ export const webhookEnv = memoize("webhook", webhookSchema);
 export const aiEnv = memoize("ai", aiSchema);
 export const sttEnv = memoize("speech-to-text", sttSchema);
 export const cronEnv = memoize("cron", cronSchema);
+export const coachEnv = memoize("coach", coachSchema);
 /** For `pnpm plan:agent run`, which needs the key and nothing else. */
 export const anthropicKeyEnv = memoize(
   "anthropic",

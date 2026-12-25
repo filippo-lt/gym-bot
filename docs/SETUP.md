@@ -26,6 +26,7 @@ MIGRATION_DATABASE_URL=postgresql://postgres.abcdefghij:PASSWORD@aws-0-eu-west-1
 
 ## 3. API keys
 - Anthropic: create a key at console.anthropic.com. Put it in `ANTHROPIC_API_KEY`.
+- Training reviews (`/review`) use the same key. Optional: `COACH_MODEL` (default `claude-opus-5-6`) and `COACH_MONTHLY_USD_CAP` (US dollars per month, default 10; separate from the AI token caps). `/usage` shows what they cost this month.
 - Voice notes (speech to text):
   1. Create a key at console.groq.com (API Keys). Put it in `GROQ_API_KEY`.
   2. Set `STT_PROVIDER=groq` (default model `whisper-large-v3-turbo`). To use OpenAI instead, set `STT_PROVIDER=openai` and `OPENAI_API_KEY` (`whisper-1`).

@@ -20,7 +20,13 @@ import type { InputSource, LedgerResult, StagedAction } from "../../logging/type
 
 export const PENDING_KINDS = ["confirm", "clarify_exercise", "delete"] as const;
 export const PENDING_STATUSES = ["open", "executed", "cancelled", "replaced", "expired"] as const;
-export const MEMORY_KINDS = ["alias", "preference", "limitation", "weekly_summary"] as const;
+export const MEMORY_KINDS = [
+  "alias",
+  "preference",
+  "limitation",
+  "weekly_summary",
+  "goal",
+] as const;
 
 export const pendingKind = pgEnum("pending_kind", PENDING_KINDS);
 export const pendingStatus = pgEnum("pending_status", PENDING_STATUSES);

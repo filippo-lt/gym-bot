@@ -43,6 +43,7 @@ try {
     { command: "plan", description: "Plan overview" },
     { command: "history", description: "Last sessions of an exercise" },
     { command: "chart", description: "Progress chart" },
+    { command: "review", description: "A coach review of my training" },
     { command: "undo", description: "Remove my last log" },
     { command: "memory", description: "What I remember" },
     { command: "usage", description: "AI and voice usage" },

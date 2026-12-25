@@ -12,7 +12,7 @@ export function normalizeAlias(text: string): string {
 
 export interface MemoryItem {
   id: number;
-  kind: "alias" | "preference" | "limitation" | "weekly_summary";
+  kind: "alias" | "preference" | "limitation" | "weekly_summary" | "goal";
   content: string;
   structured: Record<string, unknown> | null;
   confirmed: boolean;

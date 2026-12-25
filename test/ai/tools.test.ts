@@ -11,6 +11,7 @@ describe("tool schemas", () => {
       "get_alternatives",
       "render_chart",
       "show_exercise",
+      "offer_review",
       "log_sets",
       "edit_last_entry",
       "undo_last_entry",
