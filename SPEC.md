@@ -310,6 +310,13 @@ On request (`/review`, or "how is my training going?" in chat) and by itself on 
 - One Claude call in the background (`COACH_MODEL`), no tools. It never changes the plan or a load. The paid call happens at most once per review; anything but a complete answer is a failure, told once.
 - A `goal` memory item ("my goal is 10 clean pull-ups") is saved with a card like a limitation and used by the reviews.
 
+### 5.9b Coach questions
+"Why do I feel RDL in my lower back?", "should my knees pass my toes?", "is it normal that my grip fails first?" (text or voice) get a short text answer in chat, no picture. Design: `docs/superpowers/specs/2026-12-25-coach-questions-design.md`.
+- The model decides that it is such a question, which exercise, and whether pain is mentioned, and words the answer (general technique knowledge is allowed). Code computes the facts (`get_coach_facts`, read only, no notes or class text).
+- An answer with a load (kg, lb, %, also in words) or with a number that is not in the facts is rejected, except a time, length or angle. A rejected or empty answer becomes the written tips and common mistake of the exercise.
+- A question that mentions pain ends with one fixed line: stop if the pain is sharp or getting worse, and see a professional.
+- It counts in the normal token caps; it never stages a change by itself.
+
 ## 6. Data model (starting point — refine in plan mode)
 
 - `plans` (id, name, start_date, weeks, day_focus jsonb) — several plans can exist, ordered by start date (then id). `day_focus` holds a plan's own day titles; NULL = the first plan's.
@@ -341,7 +348,7 @@ On request (`/review`, or "how is my training going?" in chat) and by itself on 
 
 ## 7. Claude tools (starting point)
 
-`offer_review()` (read tool: the period buttons of a training review), `get_session(date)`, `log_readiness(...)`, `propose_adjustment(date)`, `save_memory(...)`, `list_memory()`, `get_exercise_history(exercise, range)`, `suggest_load(exercise, date)`, `log_sets(...)`, `edit_last_entry(...)`, `undo_last_entry()`, `swap_exercise(exercise, replacement, scope)`, `get_alternatives(exercise)`, `log_class(...)`, `render_chart(metric: load | reps | volume, exercise?, weeks?)` (read tool: returns the computed numbers, the image is sent after the reply; one chart per message).
+`offer_review()` (read tool: the period buttons of a training review), `get_coach_facts(exercise?, pain)` (read tool: the facts of a coach question, 5.9b), `get_session(date)`, `log_readiness(...)`, `propose_adjustment(date)`, `save_memory(...)`, `list_memory()`, `get_exercise_history(exercise, range)`, `suggest_load(exercise, date)`, `log_sets(...)`, `edit_last_entry(...)`, `undo_last_entry()`, `swap_exercise(exercise, replacement, scope)`, `get_alternatives(exercise)`, `log_class(...)`, `render_chart(metric: load | reps | volume, exercise?, weeks?)` (read tool: returns the computed numbers, the image is sent after the reply; one chart per message).
 
 Tool results return computed facts. Claude never invents a number that isn't in a tool result.
 

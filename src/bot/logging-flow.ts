@@ -13,6 +13,7 @@ import { runIntent } from "../ai/loop.js";
 import type { IntentModel } from "../ai/model.js";
 import { checkNumbers } from "../ai/number-guard.js";
 import { buildDynamicText } from "../ai/prompt.js";
+import { coachAnswer, coachSources, withPainLine } from "../coach/answer.js";
 import { APP_TIMEZONE } from "../config/constants.js";
 import { coachEnv } from "../config/env.js";
 import { logGroups } from "../db/schema/log.js";
@@ -783,15 +784,24 @@ export function createFlow(deps: FlowDeps): Flow {
       heard = "";
       await appendMessage(db, chatId, "assistant", "Offered a training review (period buttons).");
     }
+    // A coach question: code checks the answer and adds the pain line.
+    const coachRead = backend.takeCoach();
+    const coach = staged.length === 0 ? coachRead : null;
+    if (coachRead && !coach) {
+      // The card replaces the model's words, but not the pain line.
+      const line = withPainLine("", coachRead, body);
+      if (line) await send(ctx, line);
+    }
     const cards = offers.length + (review ? 1 : 0);
     if (cards > 0 && staged.length === 0) {
       // Something else was asked too (another exercise, a chart): that answer still goes out.
       const rest = result.reads.length > cards && result.replyText;
-      if (!rest && !backend.takeChart()) return;
+      if (!rest && !backend.takeChart() && !coach) return;
     }
     if (staged.length === 0 && result.swapRefusals.length > 0) {
       // A refused swap is code-built text: show it as it is, not the model's wording.
-      const reply = result.swapRefusals.join("\n");
+      const refusal = result.swapRefusals.join("\n");
+      const reply = coach ? withPainLine(refusal, coach, body) : refusal;
       await send(ctx, { text: heard + esc(reply), keyboard: [] });
       await appendMessage(db, chatId, "assistant", reply);
       return;
@@ -821,6 +831,19 @@ export function createFlow(deps: FlowDeps): Flow {
         await appendMessage(db, chatId, "assistant", htmlToPlain(chart.caption));
         return true;
       };
+      if (coach) {
+        const answer = coachAnswer({
+          reply: result.replyText && !result.truncated ? stripMarkdown(result.replyText) : null,
+          sources: coachSources(context, result.reads, body),
+          message: body,
+          read: coach,
+        });
+        if (answer.rejected) console.warn("ai: coach answer rejected");
+        await send(ctx, { text: heard + esc(answer.text), keyboard: [] });
+        await appendMessage(db, chatId, "assistant", answer.text);
+        await sendChart();
+        return;
+      }
       const fallback = [...result.reads].reverse().find((r) => r.fallbackHtml !== null);
       const sendFallback = async (html: string | null) => {
         await send(ctx, {

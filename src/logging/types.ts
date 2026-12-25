@@ -227,6 +227,12 @@ export const showExerciseInputSchema = z.strictObject({
 });
 export type ShowExerciseInput = z.infer<typeof showExerciseInputSchema>;
 
+export const getCoachFactsInputSchema = z.strictObject({
+  exercise: showExerciseInputSchema.shape.exercise.optional(),
+  pain: z.boolean(),
+});
+export type GetCoachFactsInput = z.infer<typeof getCoachFactsInputSchema>;
+
 export const MEMORY_KINDS = ["limitation", "preference", "goal"] as const;
 export type SavedMemoryKind = (typeof MEMORY_KINDS)[number];
 export const MEMORY_CONTENT_MAX = 200;
@@ -535,6 +541,8 @@ export interface LoggingBackend {
   showExercise(input: ShowExerciseInput): Promise<ReadResult>;
   /** Asks for the period buttons of a training review; the flow sends them. Starts nothing paid. */
   offerReview(): Promise<ReadResult>;
+  /** The facts of a coach question; the answer then has its own checks (coach/answer.ts). */
+  getCoachFacts(input: GetCoachFactsInput): Promise<ReadResult>;
   stageSaveMemory(input: SaveMemoryInput): Promise<StageResult>;
   stageReadiness(input: LogReadinessInput): Promise<StageResult>;
   stageBodyweight(input: LogBodyweightInput): Promise<StageResult>;

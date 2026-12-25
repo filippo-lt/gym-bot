@@ -51,6 +51,10 @@ export function fakeBackend(): LoggingBackend & { calls: string[] } {
       calls.push(`alternatives:${i.exercise.said}`);
       return { facts: { found: true }, fallbackHtml: null };
     },
+    async getCoachFacts(i) {
+      calls.push(`coach:${i.exercise?.said ?? "-"}:${i.pain}`);
+      return { facts: { found: true }, fallbackHtml: null };
+    },
     async offerReview() {
       calls.push("review");
       return { facts: {}, fallbackHtml: null };

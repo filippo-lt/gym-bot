@@ -23,7 +23,8 @@ pnpm exercises:seed [--dry-run] # adds the catalog's missing exercises and equip
 pnpm exercises:art <workout-guide checkout> # rebuilds assets/exercises/ (the drawings of /show)
 pnpm plan:agent sample|prepare|check <plan.json>  # offline; `run` and `review` call the API and cost money (docs/PLAN-AGENT.md)
 pnpm check:setup           # env + DB + Telegram getMe + Anthropic ping
-pnpm backup                # read-only: JSON + CSV zip of DATABASE_URL into backups/ (git-ignored)
+pnpm backup                # read-only: JSON + CSV zip of DATABASE_URL into backups/ (git-ignored), Rome time in the name, never overwrites
+pnpm coach:samples --spend [--budget 1] # ~20 coach questions through the real loop (paid API), nothing saved → .coach-samples/
 pnpm backup:restore <file> [--dry-run] [--allow-remote]   # needs RESTORE_DATABASE_URL; empty, migrated target only
 ```
 
@@ -118,6 +119,12 @@ Scripts load `.env.local`, then `.env`, via `scripts/load-env.ts`. Production co
 - `periods.ts` (pure: phase blocks, offered periods), `trends.ts` (pure: trend labels), `facts.ts` (read only; never notes or class text), `coach.ts` (the one paid call, prices, reserve, `coachEnv`), `format.ts`, `store.ts`, `run.ts`, `queue.ts`. `src/bot/review-flow.ts` handles the tap. Import it lazily.
 - `runReviews` runs after `processChat` in the webhook and again in the tick, never throws, and needs 75 s left. One row runs at a time (advisory lock). A `ready` row is sent later without a new call; a stale `running` row is failed, never paid again.
 - Job `phase_review` (Sunday 10:00–18:00 Rome) queues the review of the phase block that ends that day.
+
+### Coach questions (`src/coach/`, `get_coach_facts`)
+
+- `context.ts` reads the facts (sequential, read only, never notes or class text). `answer.ts` is pure: load check, technique numbers, pain words, pain line, fallback.
+- When the tool was read and nothing is staged, the flow sends `coachAnswer` instead of the normal number guard path: no loads at all, numbers only from this run's tool results, the message, today's items and memory (never recent messages or saved logs).
+- `pnpm coach:samples --spend [--budget 1]` calls the paid API (owner's OK only). Each question runs in a rolled-back transaction; output in `.coach-samples/` (git-ignored, personal data).
 
 ### Hardening (M9, `src/failures/`, `src/backup/`, `src/runtime/deadline.ts`)
 
