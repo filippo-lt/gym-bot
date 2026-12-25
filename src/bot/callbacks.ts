@@ -26,7 +26,9 @@ export type CallbackAction =
   | { t: "us"; key: string; index: number }
   /** Swap questions: t = only that day, r = rest of plan, d = this weekday only, a = every day. */
   | { t: "sw"; id: number; ans: "t" | "r" | "d" | "a" }
-  /** Undo of a plan change: the ledger row it belongs to ("p:<pendingId>" or "r:<proposalId>"). */
+  /** Substitute buttons: swap for that day only; `pick` is null on Cancel. */
+  | { t: "sb"; pick: { from: number; to: number; date: string } | null }
+  /** Undo of a plan change: the ledger row it belongs to ("p:<pendingId>", "r:<proposalId>" or "u:<updateId>"). */
   | { t: "up"; key: string; index: number };
 
 export const CALLBACK_MAX_BYTES = 64;
@@ -59,7 +61,11 @@ export const cb = {
   /** `key` is the write_ledger source key, like undoEdit. */
   undoSkip: (key: string, index: number) => `us:${key}:${index}`,
   swap: (pendingId: number, ans: "t" | "r" | "d" | "a") => `sw:${pendingId}:${ans}`,
-  /** `key` is the write_ledger source key ("p:42" or "r:7"). */
+  /** `date` is YYYY-MM-DD; sent without dashes, like skip. */
+  substitute: (from: number, to: number, date: string) =>
+    `sb:${from}:${to}:${date.replaceAll("-", "")}`,
+  substituteCancel: () => "sb:x",
+  /** `key` is the write_ledger source key ("p:42", "r:7" or "u:123"). */
   undoPlan: (key: string, index: number) => `up:${key}:${index}`,
   /** /history for one exercise. Not part of CallbackAction: parsed by parseHistoryCallback. */
   history: (exerciseId: number) => `hx:${exerciseId}`,
@@ -68,6 +74,14 @@ export const cb = {
   /** /show for one exercise. Not part of CallbackAction: parsed by parseShowCallback. */
   show: (exerciseId: number) => `sh:${exerciseId}`,
 };
+
+/** YYYYMMDD as an ISO date; null for 20261340 and the like (it must survive a round trip). */
+function isoDate(s: string): string | null {
+  const date = `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6)}`;
+  return Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date
+    ? null
+    : date;
+}
 
 const int = (s: string | undefined): number | null =>
   s !== undefined && /^\d{1,15}$/.test(s) ? Number(s) : null;
@@ -157,14 +171,10 @@ export function parseCallback(data: string): CallbackAction | null {
       return id === null || parts.length !== 2 ? null : { t: "md", id };
     }
     case "sk": {
-      const m = /^sk:(\d{4})(\d{2})(\d{2}):(\d{1,15}|all)$/.exec(data);
-      if (!m) return null;
-      const date = `${m[1]}-${m[2]}-${m[3]}`;
-      // Rejects 20261340 and the like: the date must survive a round trip.
-      if (Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) {
-        return null;
-      }
-      return { t: "sk", date, item: m[4] === "all" ? "all" : Number(m[4]) };
+      const m = /^sk:(\d{8}):(\d{1,15}|all)$/.exec(data);
+      const date = m ? isoDate(m[1] as string) : null;
+      if (!m || !date) return null;
+      return { t: "sk", date, item: m[2] === "all" ? "all" : Number(m[2]) };
     }
     case "us": {
       const m = /^us:([up]:\d{1,15}):(\d{1,3})$/.exec(data);
@@ -176,8 +186,14 @@ export function parseCallback(data: string): CallbackAction | null {
         ? null
         : { t: "sw", id, ans: b };
     }
+    case "sb": {
+      if (data === "sb:x") return { t: "sb", pick: null };
+      const m = /^sb:(\d{1,15}):(\d{1,15}):(\d{8})$/.exec(data);
+      const date = m ? isoDate(m[3] as string) : null;
+      return m && date ? { t: "sb", pick: { from: Number(m[1]), to: Number(m[2]), date } } : null;
+    }
     case "up": {
-      const m = /^up:([pr]:\d{1,15}):(\d{1,3})$/.exec(data);
+      const m = /^up:([pru]:\d{1,15}):(\d{1,3})$/.exec(data);
       return m ? { t: "up", key: m[1] as string, index: Number(m[2]) } : null;
     }
     default:

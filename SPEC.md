@@ -192,6 +192,7 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 - Plan changes create a new **plan version**. Old log entries keep pointing to the exercise and version they were done with. Never rewrite history.
 - Always show the change and ask for confirmation before saving.
 - Alternatives ("what can I do instead of X?") come from Claude's general knowledge, filtered to fit the session's goal (same movement pattern).
+- **Substitute buttons** (design: `docs/superpowers/specs/2026-12-25-substitutes-design.md`): when the exercise ("X is busy", "instead of X", "a machine version of X") is still open in today's session, the bot answers with up to 3 buttons and Cancel. The model proposes exercises; code decides which are allowed, fills the list and quotes a saved limitation that touches one. A tap swaps **for today only** and the message becomes the new item as `/today` shows it, with Undo. After some sets are logged, the substitute takes the remaining sets (also for a typed "only today" swap).
 
 ### 5.6 Morning message
 - 06:00 Europe/Rome on training days (Mon–Fri). Quiet on Sat/Sun.
@@ -243,13 +244,14 @@ Reads never need confirmation. Writes follow these rules, **enforced in code, no
 
 Execute directly, then echo with an `Undo` button:
 - one clear log entry for an exercise that matches today's session
+- a tap on a substitute button: a swap for today only (the tap is the confirmation)
 
 Ask for confirmation (show exactly what will be saved, buttons ✅ / ✏️ / ❌) when ANY is true:
 - more than one write in the same message
 - the exercise doesn't match today's session or matches more than one exercise
 - a required field is missing or the model marks it as a guess
 - a number is far off — **system load** > 20% from the stored suggestion (or the last logged session if none; no check if neither exists), with a minimum gap of 2 equipment steps; or reps ×2 — often a voice transcription error ("15" vs "50")
-- any plan change, swap, skip of a PRIMARY item, or delete
+- any plan change, swap (except a substitute button, above), skip of a PRIMARY item, or delete
 - any proposal from 5.6c
 - the model's own `needs_confirmation` flag is set
 

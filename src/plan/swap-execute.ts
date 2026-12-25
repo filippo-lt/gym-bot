@@ -4,7 +4,7 @@
  */
 import { and, eq, inArray } from "drizzle-orm";
 import { esc } from "../bot/format.js";
-import { logGroups } from "../db/schema/log.js";
+import { logGroups, sessionItems } from "../db/schema/log.js";
 import { equipment, exercises, sessionOverrides } from "../db/schema/plan.js";
 import type { Q } from "../logging/db.js";
 import { dateLabel } from "../logging/describe.js";
@@ -12,7 +12,7 @@ import type { ResolvedSwap } from "../logging/types.js";
 import { addDays } from "../plan-import/build-plan.js";
 import { computeRir } from "../plan-import/rir.js";
 import type { Modifier } from "../plan-import/types.js";
-import { loadVersionIndex, planDayOn } from "./effective.js";
+import { loadVersionIndex, loggedSets, type PlanDayItem, planDayOn } from "./effective.js";
 import type { DroppedOverride } from "./override-repoint.js";
 import { applySwap } from "./swap-transform.js";
 import { createVersion, loadLatestContent, StaleBaseVersionError } from "./versions.js";
@@ -26,6 +26,17 @@ export interface PlanChangeResult {
   droppedOverrides?: DroppedOverride[];
   /** Set by Undo; a second Undo then answers "Already undone." */
   undone?: boolean;
+  /** Items a first log had marked done and the swap set back to planned, as they were. */
+  reopened?: ReopenedItem[];
+  /** The substitute offer whose button made this swap. */
+  offerMessageId?: number;
+}
+
+export interface ReopenedItem {
+  sessionDate: string;
+  plannedItemId: number;
+  status: (typeof sessionItems.$inferSelect)["status"];
+  chosenExerciseId: number | null;
 }
 
 export type SwapOutcome = PlanChangeResult | { refused: string };
@@ -122,6 +133,50 @@ async function loggedFrom(tx: Q, r: ResolvedSwap): Promise<boolean> {
   return g !== undefined;
 }
 
+/**
+ * With some sets of the replaced exercise logged, the substitute takes the rest. null = nothing is
+ * left, the item has no set count, or the log is not on it. Otherwise: the items the first log
+ * marked done, now planned again.
+ */
+async function takeOver(
+  tx: Q,
+  r: ResolvedSwap,
+  items: PlanDayItem[],
+): Promise<ReopenedItem[] | null> {
+  const rows = await loggedSets(
+    tx,
+    [r.referenceDate],
+    items.map((i) => i.plannedItemId),
+  );
+  // A log that is not on these items (an extra) can't be split: refused, as with no set count.
+  if (!rows.some((x) => x.exerciseId === r.from.id)) return null;
+  const reopened: ReopenedItem[] = [];
+  for (const item of items) {
+    const mine = rows.filter((x) => x.plannedItemId === item.plannedItemId);
+    const onOptions = mine.filter((x) => item.options.some((o) => o.id === x.exerciseId));
+    const done = onOptions.reduce((sum, x) => sum + x.sets, 0);
+    if (item.setsMax === null || done >= item.setsMax) return null;
+    // Only the replaced exercise was logged here: the item is open again for its substitute.
+    if (done === 0 || onOptions.some((x) => x.exerciseId !== r.from.id)) continue;
+    const key = and(
+      eq(sessionItems.sessionDate, r.referenceDate),
+      eq(sessionItems.plannedItemId, item.plannedItemId),
+    );
+    const [row] = await tx
+      .select({ status: sessionItems.status, chosenExerciseId: sessionItems.chosenExerciseId })
+      .from(sessionItems)
+      .where(key);
+    if (row?.status !== "done") continue;
+    await tx.update(sessionItems).set({ status: "planned" }).where(key);
+    reopened.push({
+      sessionDate: r.referenceDate,
+      plannedItemId: item.plannedItemId,
+      ...row,
+    });
+  }
+  return reopened;
+}
+
 export async function executeSwap(
   tx: Q,
   r: ResolvedSwap,
@@ -139,7 +194,6 @@ export async function executeSwap(
         refused: `This card is for ${dateLabel(r.referenceDate)}, which has passed; nothing changed.`,
       };
     }
-    if (logged) return { refused: loggedReply };
     if (r.todayItemIds.length === 0) {
       return { refused: `${fromName} isn't in the plan for that day; nothing changed.` };
     }
@@ -157,10 +211,11 @@ export async function executeSwap(
         refused: `${fromName} is already swapped ${dateWords(r.referenceDate, today)}; nothing changed.`,
       };
     }
-    const itemIds = dayItems
-      .filter((i) => i.options.some((o) => o.id === r.from.id))
-      .map((i) => i.plannedItemId);
+    const holding = dayItems.filter((i) => i.options.some((o) => o.id === r.from.id));
+    const itemIds = holding.map((i) => i.plannedItemId);
     if (itemIds.length === 0) return { refused: "The plan changed since the card; ask again." };
+    const reopened = logged ? await takeOver(tx, r, holding) : [];
+    if (reopened === null) return { refused: loggedReply };
     const to = await ensureExercise(tx, r, alias);
     const overrideIds = await insertOverrides(tx, r, to.id, itemIds);
     return {
@@ -168,6 +223,7 @@ export async function executeSwap(
       overrideIds,
       versionId: null,
       createdExerciseId: to.created ? to.id : null,
+      ...(reopened.length > 0 ? { reopened } : {}),
     };
   }
 

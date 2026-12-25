@@ -310,7 +310,7 @@ describe("saving, echo and undo", () => {
       db,
       {
         exercise: { slug: "hack_squat", said: "hack squat" },
-        sets: { count: 2, reps: 6, load_kg: 40 },
+        sets: { count: 3, reps: 6, load_kg: 40 },
         guessed_fields: [],
         needs_confirmation: false,
       },

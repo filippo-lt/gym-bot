@@ -22,14 +22,16 @@ import { apiErrorReason, classify, describeFailure } from "../failures/classify.
 import { failureText, providerLabel } from "../failures/messages.js";
 import { classBreakdown } from "../logging/class-moves.js";
 import { appendMessage } from "../logging/conversation.js";
-import { describeSnapshot } from "../logging/describe.js";
+import { dateLabel, describeSnapshot } from "../logging/describe.js";
 import {
   executeActions,
   findEchoMessage,
   ledgerResults,
   recordEchoMessage,
+  recordOfferMessage,
   setGroupClean,
   setLastSetRir,
+  swappedFromOffer,
   undoEdit,
   undoGroup,
   undoWrite,
@@ -65,11 +67,14 @@ import type {
   StagedAction,
 } from "../logging/types.js";
 import { createUsageStore } from "../logging/usage.js";
-import { applySwapAnswer, swapQuestion } from "../plan/swap-stage.js";
+import { openItem } from "../plan/open-item.js";
+import { applySwapAnswer, resolveSwap, swapQuestion } from "../plan/swap-stage.js";
 import { undoPlanChange } from "../plan/undo.js";
+import { loadSessionAdvice } from "../progression/session-advice.js";
 import { refreshUserState } from "../progression/store.js";
 import type { ChartBuilder } from "../queries/chart-tool.js";
 import type { CardBuilder } from "../queries/show-tool.js";
+import { takenOn } from "../queries/substitutes.js";
 import { clampTimeout } from "../runtime/deadline.js";
 import {
   MAX_VOICE_SECONDS,
@@ -80,7 +85,7 @@ import {
 } from "../stt/stt.js";
 import { type CallbackAction, cb, parseCallback } from "./callbacks.js";
 import { trySendFallback } from "./chart-fallback.js";
-import { esc, guardLength } from "./format.js";
+import { baseItemName, esc, guardLength, hiddenItemIds, itemBlock } from "./format.js";
 import {
   aliasSaved,
   BOARD_UNREADABLE,
@@ -132,8 +137,10 @@ import {
   swapScopeQuestion,
 } from "./plan-change-format.js";
 import { CHART_FAILED } from "./query-format.js";
+import { getSession } from "./session.js";
 import { createSkipFlow } from "./skip-flow.js";
 import { NOTHING_SKIPPED_DONE, SKIPPED_DONE, skipEcho } from "./skip-format.js";
+import { offerCard, offerMemory } from "./substitute-format.js";
 import { formatUsage } from "./usage-format.js";
 
 export interface AiConfig {
@@ -705,7 +712,7 @@ export function createFlow(deps: FlowDeps): Flow {
     const { body, source } = input;
     const voice = source === "voice";
     const transcript = input.transcript ?? null;
-    const heard = voice && transcript ? `${heardLine(transcript)}\n\n` : "";
+    let heard = voice && transcript ? `${heardLine(transcript)}\n\n` : "";
     const chatId = (ctx.chat as { id: number }).id;
     const ai = aiConfig();
     if (!ai) {
@@ -757,6 +764,19 @@ export function createFlow(deps: FlowDeps): Flow {
 
     const staged = result.staged;
     const partly = result.toolErrors > 0 || result.truncated;
+    // Buttons replace the model's words; with something staged the offers are dropped.
+    const offers = staged.length === 0 ? backend.takeOffers() : [];
+    for (const offer of offers) {
+      const card = offerCard(offer);
+      await send(ctx, { ...card, text: heard + card.text });
+      heard = "";
+      await appendMessage(db, chatId, "assistant", offerMemory(offer));
+    }
+    if (offers.length > 0) {
+      // Something else was asked too (another exercise, a chart): that answer still goes out.
+      const rest = result.reads.length > offers.length && result.replyText;
+      if (!rest && !backend.takeChart()) return;
+    }
     if (staged.length === 0 && result.swapRefusals.length > 0) {
       // A refused swap is code-built text: show it as it is, not the model's wording.
       const reply = result.swapRefusals.join("\n");
@@ -1235,6 +1255,8 @@ export function createFlow(deps: FlowDeps): Flow {
         return swapButton(ctx, a.id, a.ans, answer, now);
       case "up":
         return undoPlanTap(ctx, a.key, a.index, answer);
+      case "sb":
+        return substituteTap(ctx, a.pick, answer, now);
       case "sk":
         return skip.skipTap(ctx, a, answer);
       case "us":
@@ -1441,6 +1463,143 @@ export function createFlow(deps: FlowDeps): Flow {
     await edit(ctx, renderPending(row, null));
     await answer();
     await remember(chatId, `Swap question answered (${ans}): ${plainSummary(row.actions)}`);
+  }
+
+  const exerciseById = async (id: number) =>
+    (
+      await db
+        .select({ id: exercises.id, slug: exercises.slug, name: exercises.name })
+        .from(exercises)
+        .where(eq(exercises.id, id))
+    )[0];
+  type ExerciseRef = NonNullable<Awaited<ReturnType<typeof exerciseById>>>;
+
+  /** The substitute's item as /today shows it, under what it replaced. */
+  async function substitutedCard(
+    key: string,
+    from: ExerciseRef,
+    to: ExerciseRef,
+    date: string,
+    now: Date,
+  ): Promise<Message> {
+    const lines = [`<b>${esc(from.name)} → ${esc(to.name)}</b>, today only.`];
+    try {
+      const open = await openItem(db, date, to.id);
+      if (open && open.logged > 0) lines.push("It takes the sets that are left.");
+      const session = await getSession(db, date);
+      if (session.kind === "session") {
+        const advice = await loadSessionAdvice(db, date, now);
+        const heavy =
+          session.thursday && session.thursday !== "not_reported" ? session.thursday.heavy : [];
+        const hidden = hiddenItemIds(advice);
+        const mains = session.items.filter((i) => i.subItem === 0);
+        const shown = mains.filter((i) => !hidden.has(i.plannedItemId));
+        // A "+" extra is part of its main item's block.
+        const orders = new Set(
+          session.items
+            .filter((i) => i.options.some((o) => o.slug === to.slug))
+            .map((i) => i.itemOrder),
+        );
+        for (const item of mains.filter((i) => orders.has(i.itemOrder))) {
+          if (hidden.has(item.plannedItemId)) {
+            // A tired-day cut takes the whole item, as /today says.
+            lines.push("", `Dropped today: ${esc(baseItemName(item))}`);
+            continue;
+          }
+          const n = shown.indexOf(item) + 1;
+          const extras = session.items.filter(
+            (e) => e.subItem > 0 && e.itemOrder === item.itemOrder,
+          );
+          lines.push("", ...itemBlock(item, n, extras, advice, heavy));
+        }
+      }
+    } catch (error) {
+      // The swap is saved: the first line and Undo must still show.
+      console.error(`substitute: not rendered (${error instanceof Error ? error.name : "error"})`);
+    }
+    return {
+      text: guardLength(lines.join("\n")),
+      keyboard: [[{ text: "Undo", data: cb.undoPlan(key, 0) }]],
+    };
+  }
+
+  /** `sb:` taps: the tap is the confirmation of a swap for today only. */
+  async function substituteTap(
+    ctx: Context,
+    pick: { from: number; to: number; date: string } | null,
+    answer: Answer,
+    now: Date,
+  ): Promise<void> {
+    const chatId = chatOf(ctx);
+    const messageId = ctx.callbackQuery?.message?.message_id;
+    /** Ends the offer: the buttons go, nothing was written. */
+    const close = async (html: string) => {
+      await answer(htmlToPlain(html));
+      await editQuietly(ctx, html);
+      await remember(chatId, htmlToPlain(html));
+    };
+    if (!pick) return close("Cancelled. Nothing changed.");
+
+    const key = `u:${ctx.update.update_id}`;
+    const today = trainingDate(now);
+    const saved = async (from: ExerciseRef, to: ExerciseRef) => {
+      if (messageId !== undefined) await recordOfferMessage(db, key, messageId);
+      const card = await substitutedCard(key, from, to, pick.date, now);
+      try {
+        await edit(ctx, card);
+      } catch {
+        // The message can't be edited: the Undo button still has to arrive.
+        await send(ctx, card);
+      }
+      await answer("Swapped.");
+      await remember(chatId, `Swapped for today only (button): ${from.name} → ${to.name}.`);
+    };
+    // A retried update: the swap is in the ledger, only the message may be missing.
+    const [prior] = await ledgerResults(db, key);
+    const from = await exerciseById(pick.from);
+    const to = await exerciseById(pick.to);
+    if (!from || !to) return close(EXPIRED);
+    if (prior) {
+      if (prior.kind === "plan_change" && !prior.undone) await saved(from, to);
+      return;
+    }
+    if (pick.date !== today) {
+      return close(`These buttons were for ${dateLabel(pick.date)}; nothing changed.`);
+    }
+    const refused = `${esc(from.name)} is already swapped, done or skipped today; nothing changed.`;
+    if (!(await openItem(db, today, from.id))) {
+      // A second tap on the same offer: its message already shows the swap and its Undo.
+      if (messageId !== undefined && (await swappedFromOffer(db, messageId))) {
+        await answer("Already swapped.");
+        return;
+      }
+      return close(refused);
+    }
+    if ((await takenOn(db, today)).has(to.id)) {
+      return close(`${esc(to.name)} is already in today's session; nothing changed.`);
+    }
+    const input = {
+      exercise: { slug: from.slug, said: from.slug },
+      replacement: { slug: to.slug, said: to.slug },
+      day: "today",
+      scope: "today",
+    } as const;
+    const r = await resolveSwap(db, input, today);
+    if (
+      !r.ok ||
+      r.resolved.referenceDate !== today ||
+      r.resolved.from.id !== from.id ||
+      r.resolved.to.id !== to.id
+    ) {
+      return close(refused);
+    }
+    const out = await executeActions(db, key, [{ kind: "swap", input, resolved: r.resolved }], {
+      now,
+    });
+    if (out.status !== "done") {
+      return close(out.status === "refused" ? out.reply : refused);
+    }
+    await saved(from, to);
   }
 
   /** `up:` taps: undo a saved plan change while it is still unused. */

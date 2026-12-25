@@ -112,6 +112,9 @@ function classification(spec: NonNullable<ResolvedSwap["to"]["newSpec"]>): strin
   }
 }
 
+const setsLeftText = ({ min, max }: { min: number; max: number }) =>
+  `${min === max ? max : `${min}–${max}`} set${max === 1 ? "" : "s"} left.`;
+
 export function swapCardText(r: ResolvedSwap, today: string = trainingDate(new Date())): string {
   const lines: string[] = [];
   if (r.scope === "rest") {
@@ -132,6 +135,7 @@ export function swapCardText(r: ResolvedSwap, today: string = trainingDate(new D
         ? `today (${dateText(r.referenceDate)})`
         : dateText(r.referenceDate);
     lines.push(`Swap for ${when}: ${swapLine(r)} (${detail}). Nothing else changes.`);
+    if (r.setsLeft !== undefined) lines.push(setsLeftText(r.setsLeft));
   } else {
     lines.push(`Swap ${swapLine(r)}.`);
   }

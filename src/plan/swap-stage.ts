@@ -17,6 +17,7 @@ import type { ResolvedSwap, SwapExerciseInput } from "../logging/types.js";
 import { addDays } from "../plan-import/build-plan.js";
 import type { Weekday } from "../plan-import/types.js";
 import { lastDateOf, loadVersionIndex, type PlanDayItem, planDayFromIndex } from "./effective.js";
+import { openItem } from "./open-item.js";
 import { itemDate } from "./swap-transform.js";
 import { loadLatestContent } from "./versions.js";
 
@@ -238,6 +239,13 @@ export async function resolveSwap(
     return refuse(`${from.name} isn't in a later session; use only today.`);
   }
 
+  // With sets already logged, the card says how many the replacement takes over.
+  const open = logged ? await openItem(db, refDate, from.id) : null;
+  const setsLeft =
+    open && open.logged > 0 && open.left !== null
+      ? { min: open.leftMin ?? open.left, max: open.left }
+      : null;
+
   const resolved: ResolvedSwap = {
     from: { id: from.id, name: from.name },
     to,
@@ -248,6 +256,7 @@ export async function resolveSwap(
     futureWeekdays,
     todayItemIds: refItems.map((i) => i.plannedItemId),
     loggedOnReference: logged !== undefined,
+    ...(setsLeft === null ? {} : { setsLeft }),
     affectedSessions: 0,
     sessionsByWeekday,
     prescription: prescriptionOf(refItems[0] as PlanDayItem),

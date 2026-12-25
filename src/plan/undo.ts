@@ -1,5 +1,5 @@
 /** Undo of a plan change (M7): removes the version, overrides and created exercise while unused. */
-import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { pendingActions, writeLedger } from "../db/schema/agent.js";
 import { logGroups, sessionItems } from "../db/schema/log.js";
 import {
@@ -107,10 +107,48 @@ export async function undoPlanChange(
       )
       .limit(1);
     if (g) return { ok: false, reply: TOO_LATE };
+    // A later swap of the replacement on the same item would be left hanging.
+    const [later] = await tx
+      .select({ id: sessionOverrides.id })
+      .from(sessionOverrides)
+      .where(
+        and(
+          eq(sessionOverrides.sessionDate, o.sessionDate),
+          eq(sessionOverrides.plannedItemId, o.plannedItemId),
+          eq(sessionOverrides.replacedExerciseId, o.replacementExerciseId),
+          gt(sessionOverrides.id, o.id),
+        ),
+      )
+      .limit(1);
+    if (later) return { ok: false, reply: TOO_LATE };
   }
 
   if (r.overrideIds.length > 0) {
     await tx.delete(sessionOverrides).where(inArray(sessionOverrides.id, r.overrideIds));
+  }
+  // The items the swap reopened are done again, unless their logs are gone meanwhile.
+  for (const item of r.reopened ?? []) {
+    const [g] = await tx
+      .select({ id: logGroups.id })
+      .from(logGroups)
+      .where(
+        and(
+          eq(logGroups.sessionDate, item.sessionDate),
+          eq(logGroups.plannedItemId, item.plannedItemId),
+        ),
+      )
+      .limit(1);
+    if (!g) continue;
+    await tx
+      .update(sessionItems)
+      .set({ status: item.status, chosenExerciseId: item.chosenExerciseId })
+      .where(
+        and(
+          eq(sessionItems.sessionDate, item.sessionDate),
+          eq(sessionItems.plannedItemId, item.plannedItemId),
+          eq(sessionItems.status, "planned"),
+        ),
+      );
   }
   let dropped: DroppedOverride[] = [];
   if (r.versionId !== null) {
