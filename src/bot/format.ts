@@ -1,5 +1,7 @@
 import { DateTime } from "luxon";
+import { CATALOG_BY_SLUG, PLAN_NAME_MAP } from "../plan-import/exercise-catalog.js";
 import type { FallbackPrescription } from "../plan-import/types.js";
+import { HEAVY_TAGS } from "../progression/friday.js";
 import type { AdviceItem, SessionAdvice } from "../progression/session-advice.js";
 import {
   FRIDAY_ASK_CLASS,
@@ -19,6 +21,8 @@ import type {
   WeekOverview,
 } from "./session.js";
 
+export { HEAVY_TAGS };
+
 /** Telegram's hard limit for one text message. */
 export const TELEGRAM_MESSAGE_LIMIT = 4096;
 
@@ -30,12 +34,6 @@ const STATUS_ICON: Record<ItemStatus, string> = {
   done: "✓ ",
   skipped: "⏭ ",
   modified: "✎ ",
-};
-/** Friday: which item tags a heavy Thursday group touches. */
-export const HEAVY_TAGS: Record<HeavyGroup, string[]> = {
-  pull: ["row"],
-  push: ["horizontal_press"],
-  legs: ["squat", "unilateral_leg"],
 };
 const WEEKDAY_LABEL = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri" } as const;
 
@@ -155,6 +153,31 @@ export function extraLine(extra: SessionItem): string {
   return `+ ${raw.replace(/\bBW\b/g, "bodyweight")}`;
 }
 
+/**
+ * The plan's coaching note as plain text, or null. A note was written for the planned exercise,
+ * so on a swapped item it starts with that exercise's name. A one-off swap says what it replaced
+ * (`swappedFrom`); a swap for the rest of the plan shows as `planName` mapping to none of the options.
+ */
+export function planNote(
+  item: Pick<SessionItem, "note" | "planName" | "options" | "swappedFrom">,
+): string | null {
+  const note = item.note?.replace(/^\s*\*/, "").trim();
+  if (!note) return null;
+  const mapped = PLAN_NAME_MAP[item.planName]?.options;
+  const planned = item.planName.replace(/\*+$/, "");
+  let original: string | null = null;
+  if (item.swappedFrom) {
+    const fromPlanned =
+      !mapped || mapped.some((slug) => CATALOG_BY_SLUG.get(slug)?.name === item.swappedFrom);
+    // Otherwise today's swap replaced an earlier replacement; the note is still the plan's.
+    if (fromPlanned) original = item.swappedFrom;
+    else if (!item.options.every((o) => mapped.includes(o.slug))) original = planned;
+  } else if (mapped && !item.options.some((o) => mapped.includes(o.slug))) {
+    original = planned;
+  }
+  return original ? `${original}: ${note}` : note;
+}
+
 // ---------------------------------------------------------------------------
 // Adjusted session (M5): suggested loads, labels, Friday / readiness changes
 
@@ -169,9 +192,26 @@ function rawOnlyItem(item: SessionItem): boolean {
 /** "3 × 6–8" / HIIT / plan text, after Friday, readiness and the suggestion. */
 export function advisedPrescription(item: SessionItem, adv: AdviceItem): string {
   if (adv.hiit) return `${adv.hiit.rounds} × ${adv.hiit.work_s}s hard / ${adv.hiit.rest_s}s easy`;
-  if (adv.hspu) return `${adv.hspu.sets} × ${range(adv.hspu.repsMin, adv.hspu.repsMax)}`;
+  if (adv.hspu) {
+    // A row without reps (the test) has its own wording; there is no number to show.
+    if (item.repsMin == null && item.repsMax == null) return prescription(item);
+    return `${adv.hspu.sets} × ${range(adv.hspu.repsMin, adv.hspu.repsMax)}`;
+  }
   if (rawOnlyItem(item) || adv.pullup?.maxTestFirst) return prescription(item);
   const sug = Object.values(adv.suggestions).find((s) => s != null);
+  if (!sug && adv.friday?.kind === "reduce" && adv.friday.holdS !== undefined) {
+    return `${adv.friday.sets} × ${adv.friday.holdS}s${sideSuffix(item)}`;
+  }
+  // A test keeps the plan's wording, also on a RED day.
+  const easy = adv.easy && !item.modifiers.includes("test");
+  // A timed item cut to fewer sets (deload Friday, RED day) keeps its planned hold.
+  const cut = adv.friday?.kind === "deload_reduce" || easy;
+  const sets = adv.prescription?.sets;
+  const min = item.repsMin == null && item.setsMin != null ? item.durationSMin : null;
+  if (!sug && cut && sets != null && min != null) {
+    const hold = range(min, item.durationSMax ?? min);
+    return `${sets} × ${hold}s${sideSuffix(item)}`;
+  }
   const p = sug
     ? { sets: sug.sets, repsMin: sug.repsMin, repsMax: sug.repsMax }
     : adv.friday || adv.prescription?.sets != null
@@ -180,7 +220,7 @@ export function advisedPrescription(item: SessionItem, adv: AdviceItem): string 
   if (p && p.sets != null && p.repsMin != null && p.repsMax != null && sug) {
     return `${p.sets} × ${range(p.repsMin, p.repsMax)}${sideSuffix(item)}`;
   }
-  if (adv.friday && p && p.sets != null && p.repsMin != null && p.repsMax != null) {
+  if ((adv.friday || easy) && p && p.sets != null && p.repsMin != null && p.repsMax != null) {
     return `${p.sets} × ${range(p.repsMin, p.repsMax)}${sideSuffix(item)}`;
   }
   return prescription(item);
@@ -189,7 +229,10 @@ export function advisedPrescription(item: SessionItem, adv: AdviceItem): string 
 export function fridayText(adv: AdviceItem, why: string): string | null {
   const f = adv.friday;
   if (!f || adv.hidden) return null;
-  if (f.kind === "reduce") return `reduced to ${f.sets} × ${f.reps} (${why}) — or skip`;
+  if (f.kind === "reduce") {
+    const what = f.holdS === undefined ? f.reps : `${f.holdS}s`;
+    return `reduced to ${f.sets} × ${what} (${why}) — or skip`;
+  }
   if (f.kind === "deload_reduce") return `1 easy set (${why}) — or skip`;
   if (f.kind === "offer_skip") return `can skip (${why})`;
   return null;
@@ -228,8 +271,19 @@ function advisedLines(item: SessionItem, n: number, adv: AdviceItem, c: AdvisedC
   if (adv.hspuStep?.padHeight != null) line += ` · pad ${adv.hspuStep.padHeight}`;
   const sug = first?.sug;
   if (sug) line += ` · RIR ${range(sug.rirMin, sug.rirMax)}`;
-  else if (adv.friday?.kind === "reduce") line += " · RIR 3–4";
-  else if (item.rirMin != null && item.rirMax != null) {
+  else if (adv.friday?.kind === "reduce") {
+    if (adv.friday.holdS === undefined) line += " · RIR 3–4";
+  } else if (
+    adv.easy &&
+    !item.modifiers.includes("test") &&
+    !adv.hspu &&
+    !rawOnlyItem(item) &&
+    adv.prescription?.repsMin != null &&
+    adv.prescription.rirMin != null &&
+    adv.prescription.rirMax != null
+  ) {
+    line += ` · RIR ${range(adv.prescription.rirMin, adv.prescription.rirMax)}`;
+  } else if (item.rirMin != null && item.rirMax != null) {
     line += ` · RIR ${range(item.rirMin, item.rirMax)}`;
   }
   if (item.modifiers.includes("light")) line += " · light";
@@ -257,7 +311,8 @@ function advisedLines(item: SessionItem, n: number, adv: AdviceItem, c: AdvisedC
       adv.prescription.rirMin != null && adv.prescription.rirMax != null
         ? ` · RIR ${range(adv.prescription.rirMin, adv.prescription.rirMax)}`
         : "";
-    out.push(`   <i>easy volume today: ${adv.prescription.sets} sets${rir}</i>`);
+    const sets = adv.prescription.sets === 1 ? "1 set" : `${adv.prescription.sets} sets`;
+    out.push(`   <i>easy volume today: ${sets}${rir}</i>`);
   }
   const pp = adv.pullup;
   if (!answered && pp?.maxTestFirst) {
@@ -301,7 +356,8 @@ function estimate(items: SessionItem[]): string | null {
 
 /**
  * One main item with its "+" extras, ready for /today and /next: the suggested load and notes when there is advice,
- * the plan text otherwise (also its fallback and the heavy-Thursday warning).
+ * the plan text otherwise (also its fallback). While the item is open, the plan's coaching note comes last
+ * (⚠️ instead of 📝 when there is no advice and a heavy Thursday touches the item).
  */
 export function itemBlock(
   item: SessionItem,
@@ -328,9 +384,10 @@ export function itemBlock(
     }
     lines.push(`   ${esc(text)}`);
   }
-  const heavyTags = new Set(heavy.flatMap((g) => HEAVY_TAGS[g]));
-  if (!advice && item.note && item.tags.some((t) => heavyTags.has(t))) {
-    lines.push(`   ⚠️ ${esc(item.note)}`);
+  const note = item.status === "planned" ? planNote(item) : null;
+  if (note) {
+    const warn = !advice && heavyGroupFor(item.tags, heavy, HEAVY_TAGS) != null;
+    lines.push(`   ${warn ? "⚠️" : "📝"} ${esc(note)}`);
   }
   return lines;
 }
@@ -396,6 +453,10 @@ export function formatBeforeStart(startDate: string): string {
 
 export function formatFinished(): string {
   return "The plan is finished.";
+}
+
+export function formatFinishedWithNext(startDate: string): string {
+  return `${formatFinished()} The next one starts on ${day(startDate, "ccc d LLL")}.`;
 }
 
 export function formatSession(

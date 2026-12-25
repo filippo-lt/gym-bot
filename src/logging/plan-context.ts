@@ -19,6 +19,7 @@ import type { Candidate, PlannedItemInfo } from "./types.js";
 export const WEEKDAY_ORDER: Weekday[] = ["mon", "tue", "wed", "thu", "fri"];
 
 export interface PlanContext {
+  planId: number;
   startDate: string;
   /** Week count of the version effective on the date the context was loaded for. */
   weeks: number;
@@ -33,6 +34,7 @@ export async function loadPlanContext(db: Q, date: string): Promise<PlanContext 
   const version = index.versionFor(date);
   if (!version) return null;
   return {
+    planId: version.planId,
     startDate: version.startDate,
     weeks: version.weeks,
     versionId: version.versionId,

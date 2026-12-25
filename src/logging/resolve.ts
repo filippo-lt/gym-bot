@@ -12,6 +12,7 @@ import { acceptedHspuStep } from "../progression/load-history.js";
 import { ensureSuggestions } from "../progression/store.js";
 import { type ChartBuilder, type ChartSlot, readRenderChart } from "../queries/chart-tool.js";
 import { readAlternatives, readExerciseHistory, readSession } from "../queries/read-tools.js";
+import { type CardBuilder, readShowExercise } from "../queries/show-tool.js";
 import { type CatalogExercise, type LadderStep, loadCatalog, loadLadder } from "./catalog.js";
 import type { Db, Q } from "./db.js";
 import { dateLabel, describeEntries } from "./describe.js";
@@ -65,8 +66,8 @@ import { checkConflicts, checkKeys, usedKeys } from "./validate.js";
 export const MAX_CANDIDATES = 6;
 /** Slots kept for fuzzy matches when today's session already fills the list. */
 const RESERVED_FUZZY = 3;
-/** A different exercise must score at least this much (and twice the slug's) to contradict a slug. */
-const RIVAL_MIN_SCORE = 5;
+/** A different exercise must score at least this much (and more than the slug's) to contradict a slug. */
+const RIVAL_MIN_SCORE = 4;
 /** A given slug needs at least this fuzzy score against the user's words ("pullups" = 1.5). */
 export const SLUG_FIT_FLOOR = 1.5;
 
@@ -129,7 +130,8 @@ export function rankCandidates(
     .filter((c) => !todaySlugs.has(c.slug))
     .map((c) => ({ c, score: fuzzyScore(said, c) }))
     .filter((x) => x.score > 0)
-    .sort((a, b) => b.score - a.score || a.c.name.localeCompare(b.c.name))
+    // Ties keep the catalog's order, which lists skill positions from easy to hard.
+    .sort((a, b) => b.score - a.score)
     .map((x) => ({ slug: x.c.slug, name: x.c.name }));
   const todayRoom = max - Math.min(RESERVED_FUZZY, fuzzy.length);
   const out = today.slice(0, todayRoom);
@@ -175,7 +177,7 @@ export function judgeGivenSlug(
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score);
   const top = rivals[0];
-  const outranked = top !== undefined && top.score >= RIVAL_MIN_SCORE && own * 2 < top.score;
+  const outranked = top !== undefined && top.score >= RIVAL_MIN_SCORE && own < top.score;
   if (own >= SLUG_FIT_FLOOR && !outranked) return { kind: "ok", slug: given.slug };
   return { kind: "clarify", candidates: [given, ...rivals.slice(0, 3).map((r) => r.c)].map(cand) };
 }
@@ -786,6 +788,8 @@ export interface BackendOptions {
   openPending?: { summary: string } | null;
   /** Test seam: replace the chart builder (loaded lazily by default). */
   buildChart?: ChartBuilder;
+  /** Test seam: replace the exercise card builder (loaded lazily by default). */
+  buildCard?: CardBuilder;
 }
 
 export function createLoggingBackend(
@@ -806,6 +810,7 @@ export function createLoggingBackend(
     getExerciseHistory: (input) => readExerciseHistory(db, clock(), input),
     getAlternatives: (input) => readAlternatives(db, input, clock()),
     renderChart: (input) => readRenderChart(db, clock(), input, slot, options.buildChart),
+    showExercise: (input) => readShowExercise(db, clock(), input, slot, options.buildCard),
     takeChart: () => slot.chart,
     stageSaveMemory: async (input) => stageSaveMemory(input),
     stageReadiness: async (input) => stageReadiness(input, clock()),

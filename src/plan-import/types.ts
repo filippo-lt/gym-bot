@@ -1,5 +1,8 @@
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri";
 
+/** A plan's own day titles; a missing day uses DAY_FOCUS. */
+export type DayFocus = Partial<Record<Weekday, string>>;
+
 export type ExerciseType =
   | "weighted"
   | "bodyweight_plus"
@@ -19,6 +22,7 @@ export type LoadBasis = "barbell_total" | "per_hand" | "stack" | "bodyweight_plu
 export type Tag =
   | "skill_strength"
   | "skill_practice"
+  | "front_lever"
   | "vertical_pull"
   | "vertical_press"
   | "horizontal_press"

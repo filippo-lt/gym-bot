@@ -206,6 +206,7 @@ describe("nextItem and formatNext", () => {
     if (first.kind !== "item") return;
     expect(first.position).toBe(1);
     expect(formatNext(first)).toContain("<b>Next up</b> · 1 of");
+    expect(formatNext(first)).toContain("📝 Prime shoulders and scapulae without fatigue.");
   });
 
   it("skips done and skipped items, counts modified as settled", () => {
@@ -234,6 +235,7 @@ describe("nextItem and formatNext", () => {
     });
     expect(nextItem({ kind: "before_start", startDate: "2026-09-28" })).toEqual({
       kind: "before_start",
+      startDate: "2026-09-28",
     });
     expect(nextItem({ kind: "finished" })).toEqual({ kind: "finished" });
     expect(formatNext({ kind: "rest" })).toContain("Rest day");
@@ -281,6 +283,7 @@ describe("plan", () => {
     nextDeload: { week: 4, startDate: "2026-10-19" },
     nextTrainingDay: { date: "2026-10-20", weekday: "tue", focus: "HSPU + push + squat" },
     changes: [],
+    nextPlan: null,
   };
   const none = { week: null, phase: null, weekStart: null, weekEnd: null };
 

@@ -4,12 +4,13 @@ import { executeTool, READ_TOOLS, TOOLS } from "../../src/ai/tools.js";
 import { fakeBackend, promptContext, promptStatic } from "./helpers.js";
 
 describe("tool schemas", () => {
-  it("has thirteen tools, each a top-level object schema without $schema", () => {
+  it("has these tools, each a top-level object schema without $schema", () => {
     expect(TOOLS.map((t) => t.name)).toEqual([
       "get_session",
       "get_exercise_history",
       "get_alternatives",
       "render_chart",
+      "show_exercise",
       "log_sets",
       "edit_last_entry",
       "undo_last_entry",
@@ -126,6 +127,17 @@ describe("read tools", () => {
     });
   });
 
+  it("show_exercise is a read tool and validates its input", async () => {
+    expect(READ_TOOLS).toContain("show_exercise");
+    const b = fakeBackend();
+    const ok = await executeTool("show_exercise", { exercise: { said: "dips" } }, b);
+    expect(ok.isError).toBe(false);
+    expect(ok.staged).toBeUndefined();
+    const bad = await executeTool("show_exercise", { exercise: "dips" }, b);
+    expect(bad.isError).toBe(true);
+    expect(b.calls).toEqual(["show:dips"]);
+  });
+
   it("get_alternatives caps want at 100 characters", async () => {
     const b = fakeBackend();
     const run = (want: string) =>
@@ -175,6 +187,7 @@ describe("prompt rules", () => {
     expect(rules).toContain("log_class");
     expect(rules).toContain("set_band_kg");
     expect(rules).toContain("get_alternatives");
+    expect(rules).toContain("show_exercise");
     expect(rules).toContain("NO sets, reps, loads");
     expect(rules).toContain("save_memory only when the user states a lasting");
     expect(rules).toContain("slept badly");

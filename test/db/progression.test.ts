@@ -211,7 +211,7 @@ describe("derived state (SPEC 9)", () => {
   });
 
   it("a weekly check-in max of 6+ opens the gate (dated to that week's Friday)", async () => {
-    await sql`insert into weekly_metrics (plan_week, metric, value_num, source) values (2, 'pullups', 7, 'import')`;
+    await sql`insert into weekly_metrics (plan_id, plan_week, metric, value_num, source) values (1, 2, 'pullups', 7, 'import')`;
     const state = await db.transaction((tx) => refreshUserState(tx));
     expect(state.pullupGateOpen).toBe(true);
     expect(state.pullupGateSince).toBe("2026-10-09");
@@ -542,6 +542,22 @@ describe("history loading", () => {
     expect(systemLoadOf(s1, ex, rec.bwKg)).toBeNull();
     expect(rec.week).toBe(1);
     expect(rec.plannedItemIds).toHaveLength(1);
+  });
+
+  it("marks a session on an easy planned item, not an unlinked or mixed one", async () => {
+    const id = await exId(sql, "squat");
+    const item = await itemId("w01-mon-00-0");
+    const env = (await loadPlanEnv(db)) as NonNullable<Awaited<ReturnType<typeof loadPlanEnv>>>;
+    const infos = await loadExerciseInfos(db, [id]);
+    for (const date of ["2026-09-28", "2026-10-05", "2026-10-12"]) {
+      await logGroup({ slug: "squat", date, sets: [{ reps: 5, load: 100 }] });
+    }
+    await sql`update planned_items set modifiers = '{easy}' where id = ${item}`;
+    await sql`update log_groups set planned_item_id = ${item} where session_date = '2026-09-28'`;
+    await sql`update log_groups set planned_item_id = null where session_date = '2026-10-05'`;
+    await sql`update log_groups set planned_item_id = ${await itemId("w02-mon-00-0")} where session_date = '2026-10-12'`;
+    const recs = (await loadSessionRecs(db, env, infos, [id], null)).get(id) ?? [];
+    expect(recs.map((r) => r.isEasy ?? false)).toEqual([false, false, true]);
   });
 
   it("merges the groups of one day in set order and flags imports", async () => {

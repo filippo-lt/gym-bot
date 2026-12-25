@@ -239,6 +239,22 @@ describe("saving, echo and undo", () => {
     expect(t.texts().at(-1)).toContain("cable_row");
   });
 
+  it("the coaching note stays on a swapped item and names the planned exercise", async () => {
+    await sql`update planned_items set note = 'no pain <at all>' where plan_name = 'Bench press'`;
+    const bench = swapInput({
+      exercise: { said: "bench press", slug: "bench_press" },
+      replacement: { said: "face pull", slug: "face_pull" },
+    });
+    const t = setup([tool("swap_exercise", bench), ok]);
+    const id = await toCard(t);
+    await t.tap(`pa:${id}:ok`);
+    // Today is the one-off swap, next Monday comes from the new version.
+    for (const command of ["/today", "/session 5/10"]) {
+      await t.say(command);
+      expect(t.texts().at(-1)).toContain("📝 Bench press: no pain &lt;at all&gt;");
+    }
+  });
+
   it("/plan lists the change", async () => {
     const t = setup([tool("swap_exercise", swapInput()), ok]);
     const id = await toCard(t);

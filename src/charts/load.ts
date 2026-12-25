@@ -61,6 +61,8 @@ export async function loadVolumeRows(
   db: Db,
   sinceDate?: string,
   planEnv?: PlanEnv | null,
+  /** Only this plan's dates get a week number; unset = any plan. */
+  planId?: number,
 ): Promise<Parameters<typeof volumeSeries>[0]> {
   const env = planEnv === undefined ? await loadPlanEnv(db) : planEnv;
   const base = db
@@ -79,10 +81,13 @@ export async function loadVolumeRows(
     exercises.muscleGroup,
     exercises.type,
   );
-  return rows.map((r) => ({
-    week: env ? (env.weekOf(r.date)?.week ?? null) : null,
-    muscleGroup: r.muscleGroup,
-    type: r.type,
-    sets: r.sets,
-  }));
+  return rows.map((r) => {
+    const wk = env?.weekOf(r.date);
+    return {
+      week: wk && (planId === undefined || wk.planId === planId) ? wk.week : null,
+      muscleGroup: r.muscleGroup,
+      type: r.type,
+      sets: r.sets,
+    };
+  });
 }

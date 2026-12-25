@@ -1,15 +1,10 @@
-import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
 import * as vega from "vega";
 import type { TopLevelSpec } from "vega-lite";
 import * as vl from "vega-lite";
+import { FONT_FAMILY, FONT_PATH } from "./font.js";
 
-/** Family name of the bundled font; put it in the Vega-Lite `config.font`. */
-export const FONT_FAMILY = "Inter";
-
-export const FONT_PATH = fileURLToPath(
-  new URL("../../assets/fonts/Inter_400Regular.ttf", import.meta.url),
-);
+export { FONT_FAMILY, FONT_PATH };
 
 /** Vega-Lite spec → SVG (Vega headless) → PNG (resvg, bundled font only). */
 export async function renderPng(

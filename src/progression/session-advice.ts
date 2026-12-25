@@ -8,7 +8,7 @@ import { logGroups, weeklyMetrics } from "../db/schema/log.js";
 import { readinessLogs, suggestions } from "../db/schema/progression.js";
 import type { Db } from "../db/seed-plan.js";
 import { trainingDate } from "../domain/calendar.js";
-import { planDayOn } from "../plan/effective.js";
+import { loadVersionIndex, planDayOn } from "../plan/effective.js";
 import type { HiitSpec } from "../plan-import/types.js";
 import { liveHspuStep } from "./hspu.js";
 import { loadExerciseInfos, loadFrozenLevel, RECOVERY_METRIC } from "./load-history.js";
@@ -35,6 +35,8 @@ export interface AdviceItem {
   hidden: boolean;
   optional: boolean;
   skipOffer: boolean;
+  /** RED day: kept at easy volume. */
+  easy?: boolean;
   friday: FridayAdjustment | null;
   /** Sets x reps x RIR actually prescribed; null in stored mode. */
   prescription: AdjustedItem["prescription"] | null;
@@ -97,6 +99,7 @@ function adviceItem(
     hidden: item.hidden || flags?.hidden === true,
     optional: item.optional || flags?.optional === true,
     skipOffer: item.skipOffer,
+    easy: item.easy,
     friday: item.friday,
     prescription: item.prescription,
     hiit: item.hiit,
@@ -142,12 +145,17 @@ async function deloadHint(
   const levels: ReadinessLevel[] = [];
   if (prev) levels.push((await loadFrozenLevel(db, prev.d)) ?? "GREEN");
   levels.push(todayLevel);
-  const rec = await db
-    .select({ week: weeklyMetrics.planWeek, value: weeklyMetrics.valueNum })
-    .from(weeklyMetrics)
-    .where(eq(weeklyMetrics.metric, RECOVERY_METRIC))
-    .orderBy(desc(weeklyMetrics.planWeek))
-    .limit(2);
+  const owner = (await loadVersionIndex(db)).versionFor(date);
+  const rec = owner
+    ? await db
+        .select({ week: weeklyMetrics.planWeek, value: weeklyMetrics.valueNum })
+        .from(weeklyMetrics)
+        .where(
+          and(eq(weeklyMetrics.planId, owner.planId), eq(weeklyMetrics.metric, RECOVERY_METRIC)),
+        )
+        .orderBy(desc(weeklyMetrics.planWeek))
+        .limit(2)
+    : [];
   const scores = rec.map((r) => r.value).reverse();
   return earlierDeloadHint(levels, scores);
 }

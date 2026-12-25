@@ -32,7 +32,12 @@ const botInfo: UserFromGetMe = {
   supports_join_request_queries: false,
 };
 
-function setup(flow?: Flow, reads?: BotDeps["reads"], charts?: BotDeps["charts"]) {
+function setup(
+  flow?: Flow,
+  reads?: BotDeps["reads"],
+  charts?: BotDeps["charts"],
+  cards?: BotDeps["cards"],
+) {
   const calls: { method: string; payload: Record<string, unknown> }[] = [];
   const dates: string[] = [];
   const transformer: Transformer = async (_prev, method, payload) => {
@@ -49,6 +54,7 @@ function setup(flow?: Flow, reads?: BotDeps["reads"], charts?: BotDeps["charts"]
     ...(flow ? { flow } : {}),
     ...(reads ? { reads } : {}),
     ...(charts ? { charts } : {}),
+    ...(cards ? { cards } : {}),
     sessions: {
       getSession: async (_db, date) => {
         dates.push(date);
@@ -336,6 +342,7 @@ describe("query commands", () => {
     nextDeload: { week: 8, startDate: "2026-11-16" },
     nextTrainingDay: { date: "2026-10-26", weekday: "mon", focus: "Pull + hinge" },
     changes: [],
+    nextPlan: null,
   };
 
   function reads(lookup: Awaited<ReturnType<NonNullable<BotDeps["reads"]>["lookupExercise"]>>) {
@@ -626,5 +633,141 @@ describe("/chart", () => {
 
   it("help lists /chart", () => {
     expect(HELP_TEXT).toContain("/chart");
+  });
+});
+
+describe("/show", () => {
+  const dip = { id: 7, slug: "dip", name: "Dip", aliases: ["dips"] };
+  const lookups = (lookup: Awaited<ReturnType<NonNullable<BotDeps["reads"]>["lookupExercise"]>>) =>
+    ({
+      lookupExercise: async () => lookup,
+      getExerciseHistory: async () => null,
+      getPlanOverview: async () => null,
+    }) satisfies NonNullable<BotDeps["reads"]>;
+  function fakeCards(overrides: Partial<NonNullable<BotDeps["cards"]>> = {}) {
+    const requests: unknown[] = [];
+    const cards: NonNullable<BotDeps["cards"]> = {
+      buildExerciseCard: async (_db, req) => {
+        requests.push(req);
+        return { ok: true, png: Buffer.from("png"), caption: "<b>Dip</b>", facts: {} };
+      },
+      exercisesBySlug: async (_db, slugs) =>
+        slugs.map((slug, i) => ({ id: 100 + i, slug, name: slug, aliases: [] })),
+      exerciseById: async (_db, id) => (id === 7 ? dip : null),
+      ...overrides,
+    };
+    return { cards, requests };
+  }
+  const tap = (bot: ReturnType<typeof setup>["bot"], data: string) =>
+    bot.handleUpdate({
+      update_id: 901,
+      callback_query: {
+        id: "cb",
+        chat_instance: "x",
+        from: { id: 42, is_bot: false, first_name: "F" },
+        data,
+        message: { message_id: 5, date: 0, chat: { id: 42, type: "private", first_name: "F" } },
+      },
+    });
+  type Markup = { inline_keyboard: { text: string; callback_data: string }[][] };
+
+  it("/show <exercise> sends one photo with the caption", async () => {
+    const { cards, requests } = fakeCards();
+    const { calls, send } = setup(
+      undefined,
+      lookups({ kind: "ok", exercise: dip as unknown as CatalogExercise }),
+      undefined,
+      cards,
+    );
+    await send("/show dips");
+    expect(requests).toEqual([{ kind: "exercise", slug: "dip", name: "Dip", aliases: ["dips"] }]);
+    expect(calls.map((c) => c.method)).toEqual(["sendPhoto"]);
+    expect(calls[0]?.payload.caption).toBe("<b>Dip</b>");
+    expect(calls[0]?.payload.parse_mode).toBe("HTML");
+  });
+
+  it("an extra guide needs no exercise lookup", async () => {
+    const { cards, requests } = fakeCards();
+    const { calls, send } = setup(undefined, lookups({ kind: "unknown" }), undefined, cards);
+    await send("/show pike push-up");
+    expect(requests).toMatchObject([{ kind: "extra", name: "Pike push-up" }]);
+    expect(calls.map((c) => c.method)).toEqual(["sendPhoto"]);
+  });
+
+  it("no picture for it: the text, escaped", async () => {
+    const { cards } = fakeCards({
+      buildExerciseCard: async () => ({ ok: false, text: "I don't have a picture for A<B yet." }),
+    });
+    const { calls, send } = setup(
+      undefined,
+      lookups({ kind: "ok", exercise: dip as unknown as CatalogExercise }),
+      undefined,
+      cards,
+    );
+    await send("/show yoga");
+    expect(calls[0]?.payload.text).toBe("I don't have a picture for A&lt;B yet.");
+  });
+
+  it("unknown and ambiguous names", async () => {
+    const { cards, requests } = fakeCards();
+    const unknown = setup(undefined, lookups({ kind: "unknown" }), undefined, cards);
+    await unknown.send("/show zzz");
+    expect(String(unknown.calls[0]?.payload.text)).toContain("/show dips");
+    const amb = setup(
+      undefined,
+      lookups({
+        kind: "ambiguous",
+        candidates: [
+          { id: 7, slug: "dip", name: "Dip" },
+          { id: 8, slug: "ring_dip", name: "Ring dip" },
+        ],
+      }),
+      undefined,
+      cards,
+    );
+    await amb.send("/show di");
+    expect((amb.calls[0]?.payload.reply_markup as Markup | undefined)?.inline_keyboard).toEqual([
+      [{ text: "Dip", callback_data: "sh:7" }],
+      [{ text: "Ring dip", callback_data: "sh:8" }],
+    ]);
+    expect(requests).toEqual([]);
+  });
+
+  it("/show alone offers today's exercises that have a picture, at most 10", async () => {
+    const { cards } = fakeCards();
+    const { calls, send } = setup(undefined, undefined, undefined, cards);
+    await send("/show");
+    expect(String(calls[0]?.payload.text)).toContain("/show dips");
+    const rows = (calls[0]?.payload.reply_markup as Markup | undefined)?.inline_keyboard ?? [];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThanOrEqual(10);
+    expect(new Set(rows.map((r) => r[0]?.text)).size).toBe(rows.length);
+    expect(rows.every((r) => r[0]?.callback_data.startsWith("sh:"))).toBe(true);
+  });
+
+  it("an sh tap answers the callback and sends the photo", async () => {
+    const { cards, requests } = fakeCards();
+    const { calls, bot } = setup(undefined, undefined, undefined, cards);
+    await tap(bot, "sh:7");
+    expect(requests).toHaveLength(1);
+    expect(calls.map((c) => c.method)).toEqual(["answerCallbackQuery", "sendPhoto"]);
+  });
+
+  it("a render failure answers a short text and does not throw", async () => {
+    const { cards } = fakeCards({
+      buildExerciseCard: async () => {
+        throw new Error("resvg missing");
+      },
+    });
+    const { calls, bot } = setup(undefined, undefined, undefined, cards);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await tap(bot, "sh:7");
+    err.mockRestore();
+    expect(calls[1]?.payload.text).toBe("Sorry, I couldn't send that picture right now.");
+  });
+
+  it("help lists /show", () => {
+    expect(HELP_TEXT).toContain("/show");
+    expect(HELP_TEXT).toContain("show me how to do a face pull");
   });
 });

@@ -15,7 +15,7 @@ import {
   unique,
 } from "drizzle-orm/pg-core";
 import type { PlanChange } from "../../plan/types.js";
-import type { FallbackPrescription, HiitSpec } from "../../plan-import/types.js";
+import type { DayFocus, FallbackPrescription, HiitSpec } from "../../plan-import/types.js";
 
 export const EXERCISE_TYPES = [
   "weighted",
@@ -45,6 +45,8 @@ export const plans = pgTable("plans", {
   name: text("name").notNull().unique(),
   startDate: date("start_date", { mode: "string" }).notNull(),
   weeks: integer("weeks").notNull(),
+  /** Day titles; NULL = DAY_FOCUS (the first plan). */
+  dayFocus: jsonb("day_focus").$type<DayFocus>(),
   createdAt: createdAt(),
 }).enableRLS();
 

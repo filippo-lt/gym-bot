@@ -129,7 +129,7 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 - **Accessories (not main lifts):** simpler rule with per-set reps and the last-set RIR only. All sets hit `reps_max` and last-set RIR ≥ `rir_min` → +1 step. Any set below `reps_min`, or last-set RIR 0 in 2 sessions in a row → −1 step. Otherwise keep.
 
 **RIR targets** (`rir_min`/`rir_max` on each planned item; **never parsed from notes**)
-- **Main lifts are an explicit list** (`is_main_lift`): pull-up, OHP, bench press, squat / hack squat, Romanian deadlift — RIR 1–2, including pull-up. Everything else weighted: 1–3 (my addition, not in the plan).
+- **Main lifts are an explicit list** (`is_main_lift`): pull-up, OHP, bench press, squat / hack squat, Romanian deadlift, and from the exercise list deadlift, front squat, DB bench press, DB shoulder press — RIR 1–2, including pull-up. Everything else weighted: 1–3 (my addition, not in the plan).
 - Deload items and any item marked "easy" / "light": 3–4 at `reps_min`.
 - Friday heavy-Thursday reductions: 2 × `reps_min` at RIR 3–4.
 - Test items: RIR 0–1 allowed, no load math. Outside tests, pull-up / HSPU never below 1.
@@ -148,8 +148,8 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 **HSPU — user state, not calendar**
 - The plan names a variation in only 5 of 12 weeks; the rest say "current progression", "lower pad / harder progression", "hardest clean progression". So the **current variation + pad height is my state**, taken from my last log. Plan weeks supply only sets × reps.
 - A seeded **ladder** (from the plan: feet-elevated pike push-up → HSPU negative → partial-ROM wall HSPU → lower pad … → full wall HSPU). Pad height is a field on the same exercise, not a new one. Each step has its own default sets × reps and tempo (e.g. 5 s down only on negatives).
-- **Which reps:** if my current step is the step the plan names for that week, use the plan's sets × reps. If I'm on a different step (behind or ahead), use that step's own defaults. "At target reps" = `reps_max` for advancing.
-- Plan rule: **advance only after 2 clean sessions** (non-deload, all sets at target reps) at the current step → bot proposes the next step (confirmation). Otherwise stay.
+- **Which reps:** if my current step is the step the plan names for that week, use the plan's sets × reps. If I'm on a different step (behind or ahead), use that step's own defaults. "At target reps" for advancing = at least the higher of the reps_max in use and the current step's own minimum, so a low-rep row never advances the step by itself. An HSPU row without reps (the test) shows the plan's own text.
+- Plan rule: **advance only after 2 clean sessions** (non-deload, not on an `easy` row, all sets at target reps; easy and deload sessions neither count nor break the streak) at the current step → bot proposes the next step (confirmation). Otherwise stay.
 - Charts are per ladder step.
 
 **No load math** for `skill_practice` (handstand), HIIT, mobility, warm-ups: done / modified / skipped + note. Load math is decided by exercise **type**, never by tag.
@@ -157,14 +157,20 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 **Test week (W12):** results are stored as metrics; pull-up / HSPU maxes update the gate and the HSPU state. No other e1RM updates.
 
 **Friday auto-regulation** (by tags):
-- heavy PULL → `row` items: 2 × `reps_min` at RIR 3–4, or skip
-- heavy PUSH → `horizontal_press` items: same
+- heavy PULL → `row`, `vertical_pull` and `front_lever` items: 2 × `reps_min` at RIR 3–4, or skip
+- heavy PUSH → `horizontal_press` items: same; `vertical_press` items **offered** as skip ("can skip (heavy push Thursday)")
 - heavy LEGS → `squat` items: same; `unilateral_leg` items **offered** as skip (plan says "can be skipped")
-- Deload Friday + heavy anything: the matching items drop to 1 easy set or skip (plan note: "reduce further"); Bulgarian skipped on heavy legs.
+- A reduction never raises the sets: 2, or 1 if the item is planned with 1. A timed item (hold, no reps) gets the same number of sets of the planned hold (its lower end), with no RIR. An item with neither reps nor a hold in sets is offered as skip. Test items are not capped.
+- A reduced pull-up uses these sets and reps also while the gate is closed (not the fallback volume), and has no max test that day.
+- Deload Friday + heavy anything: the reduced items drop to 1 easy set or skip (plan note: "reduce further"); Bulgarian skipped on heavy legs.
 - Main-lift load on a reduced Friday = normal load − 15% (the normal needed load, unrounded, × 0.85), rounded toward easier — user decision 2026-10-18. Accessories hold their last valid load.
 - If Thursday wasn't reported yet, the Friday morning message asks first, then shows the session.
 
 **Short on time:** hide `Low` items, flag `Medium` as optional.
+
+**Exercise list.** The catalog in code holds the first plan's exercises plus about 80 more; `pnpm exercises:seed` adds the missing ones to the database (it never changes an existing row). Alternatives are searched over all of them: same movement pattern, else same muscle group.
+
+**Front lever.** One `timed` exercise per position: tuck → advanced tuck → one-leg → straddle → full. The gate to the next one is every set at 15 / 12 / 10 / 8 s in good form (not logged), in 2 sessions in a row. I decide when to move; the bot does not schedule it.
 
 ### 5.3 Logging
 - I log after each exercise, usually by voice.
@@ -189,7 +195,7 @@ The plan decides **sets × reps × RIR** for every week. The bot decides only th
 
 ### 5.6 Morning message
 - 06:00 Europe/Rome on training days (Mon–Fri). Quiet on Sat/Sun.
-- Content: week + phase, day focus, exercises with sets × reps and suggested load (or "baseline — tell me your weight"), estimated duration, and any Friday adjustment from Thursday. Short.
+- Content: week + phase, day focus, exercises with sets × reps and suggested load (or "baseline — tell me your weight"), estimated duration, and any Friday adjustment from Thursday, plus the plan's coaching note under each open exercise (📝, never cut; on a swapped exercise it starts with the planned exercise's name; `/today`, `/session` and `/next` show the same). Short.
 - Built in M8 (design: `docs/superpowers/specs/2026-10-18-m8-morning-charts-design.md`):
   - Sent by the 15-min tick when Rome time is 06:00–10:00 Mon–Fri; a missed morning is not sent after 10:00. Skipped when something is already logged for the day, before the plan starts and after it ends, except one "plan finished" message on the first weekday after the plan.
   - The text is exactly `/today` at that moment (greeting on top, the 😴 / 🙂 / 💪 buttons at the bottom), so rendering it freezes the day's readiness like a 06:00 `/today`.
@@ -219,7 +225,7 @@ Level formula (exact):
 - **The level is computed once, at the start of the session** (first log of the day, or `/today` after 05:00) and frozen for that session. Drift during a session affects the **next** session only.
 - Heavy Thursday is **not** a readiness signal (Friday rules already handle it — no double counting).
 - YELLOW and RED sessions are excluded from drift; only RED is excluded from e1RM.
-- "Easy volume" under RED = 2 sets at RIR 3–4. RED on Thursday: the morning message says "go easy in class or skip it".
+- "Easy volume" under RED = 2 sets at RIR 3–4, never more sets than planned (a front lever hold shows these sets of the planned hold). No pull-up max test on a RED day, except the test week, which keeps the plan's text. RED on Thursday: the morning message says "go easy in class or skip it".
 
 Actions are rule-based, following the plan's priority order:
 
@@ -227,7 +233,7 @@ Actions are rule-based, following the plan's priority order:
 |---|---|
 | GREEN | Plan as written |
 | YELLOW | Drop `Low` priority items, HIIT rounds halved (rounded down, e.g. 8 → 4), main lifts: same reps, load recomputed at RIR 2.5 |
-| RED | Only `skill_strength` (pull-up, HSPU) + `skill_practice` (handstand) at easy volume + mobility; HIIT removed (Wednesday's PRIMARY is HIIT, so never filter by priority). **Friday has none of these → suggest a rest day.** |
+| RED | Only `skill_strength` (pull-up, HSPU, front lever) + `skill_practice` (handstand) at easy volume + mobility; HIIT removed (Wednesday's PRIMARY is HIIT, so never filter by priority). **Friday has none of these → suggest a rest day.** |
 | RED 2+ sessions in a row, or recovery ≤ 2 for 2 weeks | Suggest moving the next deload earlier (plan change → needs confirmation) |
 
 Claude explains the proposal in one or two sentences; I accept, adjust or ignore with buttons. Pull-up / HSPU skill work is the last thing cut (plan rule).
@@ -283,7 +289,7 @@ Chat is the main interface; commands are fast shortcuts and a fallback when pars
 | `/readiness` | How I feel today (😴 / 🙂 / 💪) → adjusted session |
 | `/memory` | What the bot knows about me; delete items |
 | `/history <exercise>` | Last sessions for an exercise |
-| `/chart <exercise>` | Progress chart as an image; `/chart volume` = weekly sets per muscle group; `/chart` alone shows buttons |
+| `/chart <exercise>` | Progress chart as an image; `/chart volume` = weekly sets per muscle group; `/chart` alone shows buttons (main lifts with logged data) |
 | `/plan` | Plan overview: week, phase, what's coming next |
 | `/export` | Send me a JSON + CSV backup of all data (also sent automatically every Sunday — Supabase free has no point-in-time restore) |
 | `/help` | List of commands and example phrases |
@@ -296,7 +302,8 @@ Chat is the main interface; commands are fast shortcuts and a fallback when pars
 
 ## 6. Data model (starting point — refine in plan mode)
 
-- `plans` (id, name, start_date, weeks)
+- `plans` (id, name, start_date, weeks, day_focus jsonb) — several plans can exist, ordered by start date (then id). `day_focus` holds a plan's own day titles; NULL = the first plan's.
+- **Plan lookup rule** (one place in code): a date belongs to the plan with the latest start date <= date, while it is inside that plan's weeks (under the version effective on it). A later plan takes over from its own start date. After a plan's last week and before the next one starts, the date is "before start" of the next plan. After the last plan it is "finished"; before the first, "before start" of the first.
 - `plan_weeks` (plan_version_id, week, phase, is_deload, is_test). "Move the next deload earlier" = **insert** a deload week next week and shift every later week by one (the plan ends a week later; the next scheduled deload is removed if it's now < 3 weeks away). Never reorder weeks — progression order stays intact. New plan version.
 - `plan_versions` (id, plan_id, created_at, **effective_from** date, reason) — past sessions always render with the version effective on their date
 - `exercises` (id, name, aliases[], muscle_group, equipment_id, load_basis, is_main_lift, type: weighted | bodyweight_plus | bodyweight_reps | skill_ladder | timed | distance | skill_practice | hiit | mobility) — **canonical**: plan variants like "Weighted pull-up*", "Weighted pull-up — deload*" map to one exercise; the variant lives on the planned item.
@@ -311,7 +318,7 @@ Chat is the main interface; commands are fast shortcuts and a fallback when pars
 - `hspu_ladder` (step, name, order, default_sets, default_reps_min, default_reps_max, tempo)
 - `log_entries` (id, group_id, set_index, reps, load_kg (non-BW lifts), added_kg, assist_kg, duration_s, distance_m, pad_height, rir, clean, note)
 - `bodyweight_logs` (date, kg)
-- `weekly_metrics` (plan_week, metric, value_num, value_text, unit, source, import_row_key) — weekly check-in values (5.6b) and imported progress
+- `weekly_metrics` (plan_id, plan_week, metric, value_num, value_text, unit, source, import_row_key) — weekly check-in values (5.6b) and imported progress
 - `equipment` (id, name, step_kg, discrete_values[] for stacks/dumbbells, bands jsonb colour → kg) — the only source of rounding steps
 - `inbox` (update_id unique, payload, status: pending|processing|done|failed, claimed_at, claimed_by, attempts, error) · `chat_lease` (chat_id, owner, until) · `job_runs` (job, date, status, claimed_at)
 - `usage_logs` (date, input_tokens, output_tokens, stt_seconds) — cost guard

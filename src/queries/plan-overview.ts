@@ -1,7 +1,6 @@
 /** Read-only plan facts for /plan and /next. */
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import type { Session, SessionItem } from "../bot/session.js";
-import { DAY_FOCUS } from "../bot/session.js";
 import { exercises, plans, planVersions, planWeeks } from "../db/schema/plan.js";
 import type { Db } from "../db/seed-plan.js";
 import { planWeekFor, weekdayOf } from "../domain/calendar.js";
@@ -14,7 +13,7 @@ export interface PlanPhase {
   phase: string;
 }
 
-/** One saved plan change (version > 1 of the newest plan), names resolved. */
+/** One saved plan change (version > 1 of the shown plan), names resolved. */
 export interface PlanChangeLine {
   effectiveFrom: string;
   change:
@@ -35,15 +34,15 @@ export interface PlanOverview {
   nextTrainingDay: { date: string; weekday: Weekday; focus: string } | null;
   /** Oldest first. */
   changes: PlanChangeLine[];
+  /** The plan after the shown one, if any. */
+  nextPlan: { name: string; startDate: string } | null;
 }
 
-async function loadChanges(db: Db): Promise<PlanChangeLine[]> {
-  const [plan] = await db.select({ id: plans.id }).from(plans).orderBy(desc(plans.id)).limit(1);
-  if (!plan) return [];
+async function loadChanges(db: Db, planId: number): Promise<PlanChangeLine[]> {
   const rows = await db
     .select({ effectiveFrom: planVersions.effectiveFrom, change: planVersions.change })
     .from(planVersions)
-    .where(and(eq(planVersions.planId, plan.id), gt(planVersions.version, 1)))
+    .where(and(eq(planVersions.planId, planId), gt(planVersions.version, 1)))
     .orderBy(asc(planVersions.version));
   const ids = rows.flatMap((r) => (r.change?.kind === "swap" ? [r.change.from, r.change.to] : []));
   const named = ids.length
@@ -97,23 +96,33 @@ export async function getPlanOverview(db: Db, today: string): Promise<PlanOvervi
   const status = planWeekFor(today, ctx.startDate, ctx.weeks);
   const current = status.status === "active" ? weekRows.find((w) => w.week === status.week) : null;
 
+  const next = ctx.index.nextPlanAfter(ctx.planId);
+  const [nextRow] = next
+    ? await db.select({ name: plans.name }).from(plans).where(eq(plans.id, next.planId))
+    : [];
+
   // The deload that is running or coming next (this week counts).
   const fromWeek =
     status.status === "active" ? status.week : status.status === "finished" ? Infinity : 1;
-  const deload = weekRows.find((w) => w.isDeload && w.week >= fromWeek);
+  // A plan that overlaps the next one stops at its start.
+  const deload = weekRows.find(
+    (w) => w.isDeload && w.week >= fromWeek && (!next || w.startDate < next.startDate),
+  );
 
-  // Next training day: today onwards (weekdays only), within the plan.
+  // Next training day: today onwards (weekdays only). Each date is read under the plan that owns
+  // it, so the last weekend of a plan finds the first day of the next plan, also after a gap.
   let nextTrainingDay: PlanOverview["nextTrainingDay"] = null;
   if (status.status !== "finished") {
-    const first = status.status === "before_start" ? ctx.startDate : today;
-    for (let i = 0; i < 10; i += 1) {
-      const date = addDays(first, i);
+    let date = status.status === "before_start" ? ctx.startDate : today;
+    for (let i = 0; i < 10; i += 1, date = addDays(date, 1)) {
+      const version = ctx.index.versionFor(date);
+      if (!version) break;
+      if (date < version.startDate) date = version.startDate;
       const weekday = weekdayOf(date);
-      const version = ctx.index.versionFor(date) ?? ctx.index.versions[0];
-      const s = planWeekFor(date, ctx.startDate, version?.weeks ?? ctx.weeks);
+      const s = planWeekFor(date, version.startDate, version.weeks);
       if (s.status === "finished") break;
       if (weekday && s.status === "active") {
-        nextTrainingDay = { date, weekday, focus: DAY_FOCUS[weekday] };
+        nextTrainingDay = { date, weekday, focus: ctx.index.focusOf(version.planId, weekday) };
         break;
       }
     }
@@ -129,7 +138,8 @@ export async function getPlanOverview(db: Db, today: string): Promise<PlanOvervi
     phases,
     nextDeload: deload ? { week: deload.week, startDate: deload.startDate } : null,
     nextTrainingDay,
-    changes: await loadChanges(db),
+    changes: await loadChanges(db, ctx.planId),
+    nextPlan: next && nextRow ? { name: nextRow.name, startDate: next.startDate } : null,
   };
 }
 
@@ -142,14 +152,16 @@ export type NextItem =
       position: number;
       total: number;
     }
-  | { kind: "all_done" | "rest" | "before_start" | "finished" };
+  | { kind: "before_start"; startDate: string }
+  | { kind: "all_done" | "rest" | "finished" };
 
 /** First open main item of the day (class exposure never counts), with its "+" extras. */
 export function nextItem(session: Session, hidden: ReadonlySet<number> = new Set()): NextItem {
   if (session.kind === "rest") return { kind: "rest" };
-  if (session.kind === "before_start" || session.kind === "finished") {
-    return { kind: session.kind };
+  if (session.kind === "before_start") {
+    return { kind: "before_start", startDate: session.startDate };
   }
+  if (session.kind === "finished") return { kind: "finished" };
   // Items today's readiness level or /short took out of the list are not "next".
   const mains = session.items.filter((i) => i.subItem === 0 && !hidden.has(i.plannedItemId));
   const item = mains.find(

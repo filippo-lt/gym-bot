@@ -57,6 +57,13 @@
       "when": 1792351265926,
       "tag": "0007_keen_sabra",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798127656940,
+      "tag": "0008_perpetual_vengeance",
+      "breakpoints": true
     }
   ]
 }

@@ -1,16 +1,19 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { Bot, type Context, InputFile, type Transformer } from "grammy";
 import type { UserFromGetMe } from "grammy/types";
 import type { ChartRequest, ChartResult } from "../charts/index.js";
-import { exercises } from "../db/schema/index.js";
+import { exercises, logGroups } from "../db/schema/index.js";
 import type { Db } from "../db/seed-plan.js";
 import { trainingDate } from "../domain/calendar.js";
 import { parseDayArg } from "../domain/day-ref.js";
+import { findExtraGuide, hasGuide } from "../exercise-guide/find.js";
+import type { ExerciseCardRequest, ExerciseCardResult } from "../exercise-guide/index.js";
 import { loadSessionAdvice, type SessionAdvice } from "../progression/session-advice.js";
 import { type ExerciseLookup, lookupExercise } from "../queries/exercise-lookup.js";
 import { type ExerciseHistory, getExerciseHistory } from "../queries/history.js";
 import { getPlanOverview, nextItem, type PlanOverview } from "../queries/plan-overview.js";
-import { parseChartCallback, parseHistoryCallback } from "./callbacks.js";
+import { SHOW_FAILED } from "../queries/show-tool.js";
+import { parseChartCallback, parseHistoryCallback, parseShowCallback } from "./callbacks.js";
 import { trySendFallback } from "./chart-fallback.js";
 import { createExportCommand } from "./export-command.js";
 import { esc, formatSession, formatWeek, hiddenItemIds } from "./format.js";
@@ -32,9 +35,12 @@ import {
   formatHistoryChoice,
   formatNext,
   formatPlan,
+  formatShowChoice,
+  formatShowMenu,
   HISTORY_UNKNOWN,
   HISTORY_USAGE,
   SESSION_USAGE,
+  SHOW_UNKNOWN,
 } from "./query-format.js";
 import { getSession, getWeek, type Session, type WeekOverview } from "./session.js";
 
@@ -74,11 +80,32 @@ export interface BotDeps {
     buildChart: (db: Db, req: ChartRequest, now: Date) => Promise<ChartResult>;
     mainLifts?: (db: Db) => Promise<{ id: number; name: string }[]>;
   };
+  /** Test seam: replace the exercise card builder (loaded lazily by default) and the /show queries. */
+  cards?: {
+    buildExerciseCard: (db: Db, req: ExerciseCardRequest, now: Date) => Promise<ExerciseCardResult>;
+    exercisesBySlug?: (db: Db, slugs: string[]) => Promise<ShowExercise[]>;
+    exerciseById?: (db: Db, id: number) => Promise<ShowExercise | null>;
+  };
   /** Test seam: replace the logging flow. */
   flow?: Flow;
 }
 
 export { HELP_TEXT, TEXT_ONLY, UNKNOWN_COMMAND };
+
+interface ShowExercise {
+  id: number;
+  slug: string;
+  name: string;
+  aliases: string[];
+}
+
+const SHOW_MENU_MAX = 10;
+const showColumns = {
+  id: exercises.id,
+  slug: exercises.slug,
+  name: exercises.name,
+  aliases: exercises.aliases,
+};
 
 export function createBot(deps: BotDeps): Bot {
   const bot = new Bot(deps.token, deps.botInfo ? { botInfo: deps.botInfo } : undefined);
@@ -92,6 +119,7 @@ export function createBot(deps: BotDeps): Bot {
       ai: deps.ai,
       media: deps.media,
       buildChart: deps.charts?.buildChart,
+      buildCard: deps.cards?.buildExerciseCard,
     });
   const reads = deps.reads ?? {
     lookupExercise,
@@ -103,12 +131,28 @@ export function createBot(deps: BotDeps): Bot {
     buildChart: async (db: Db, req: ChartRequest, now: Date) =>
       (await import("../charts/index.js")).buildChart(db, req, now),
   };
+  const cards = deps.cards ?? {
+    // resvg and the drawings load only when a picture is asked for.
+    buildExerciseCard: async (db: Db, req: ExerciseCardRequest, now: Date) =>
+      (await import("../exercise-guide/index.js")).buildExerciseCard(db, req, now),
+  };
+  const exercisesBySlug =
+    cards.exercisesBySlug ??
+    ((db: Db, slugs: string[]) =>
+      db.select(showColumns).from(exercises).where(inArray(exercises.slug, slugs)));
+  const exerciseById =
+    cards.exerciseById ??
+    (async (db: Db, id: number) => {
+      const [row] = await db.select(showColumns).from(exercises).where(eq(exercises.id, id));
+      return row ?? null;
+    });
   const mainLifts =
     charts.mainLifts ??
     ((db: Db) =>
       db
-        .select({ id: exercises.id, name: exercises.name })
+        .selectDistinct({ id: exercises.id, name: exercises.name })
         .from(exercises)
+        .innerJoin(logGroups, eq(logGroups.exerciseId, exercises.id))
         .where(eq(exercises.isMainLift, true))
         .orderBy(asc(exercises.id)));
   const html = { parse_mode: "HTML" as const };
@@ -239,6 +283,56 @@ export function createBot(deps: BotDeps): Bot {
     }
   }
 
+  async function sendCard(ctx: Context, req: ExerciseCardRequest) {
+    try {
+      const result = await cards.buildExerciseCard(deps.db, req, deps.now());
+      if (!result.ok) return void (await ctx.reply(esc(result.text), html));
+      await ctx.replyWithPhoto(new InputFile(result.png, "exercise.png"), {
+        caption: result.caption,
+        ...html,
+      });
+    } catch (error) {
+      console.error("show: failed", error instanceof Error ? error.name : "");
+      await trySendFallback(() => ctx.reply(SHOW_FAILED, html));
+    }
+  }
+
+  const cardRequest = (e: ShowExercise): ExerciseCardRequest => ({
+    kind: "exercise",
+    slug: e.slug,
+    name: e.name,
+    aliases: e.aliases,
+  });
+
+  /** Today's exercises that have a picture, in session order. */
+  async function todayWithGuides(): Promise<ShowExercise[]> {
+    const session = await queries.getSession(deps.db, today());
+    if (session.kind !== "session") return [];
+    const slugs = [...new Set(session.items.flatMap((i) => i.options.map((o) => o.slug)))].filter(
+      hasGuide,
+    );
+    if (!slugs.length) return [];
+    const rows = await exercisesBySlug(deps.db, slugs);
+    return slugs.flatMap((s) => rows.filter((r) => r.slug === s)).slice(0, SHOW_MENU_MAX);
+  }
+
+  bot.command("show", async (ctx) => {
+    const said = ctx.match.trim();
+    if (!said) {
+      const menu = formatShowMenu(await todayWithGuides());
+      return void (await ctx.reply(menu.text, withKeyboard(menu)));
+    }
+    const extra = findExtraGuide(said);
+    if (extra) return void (await sendCard(ctx, extra));
+    const found = await reads.lookupExercise(deps.db, said);
+    if (found.kind === "unknown") return void (await ctx.reply(SHOW_UNKNOWN, html));
+    if (found.kind === "ambiguous") {
+      const choice = formatShowChoice(said, found.candidates);
+      return void (await ctx.reply(choice.text, withKeyboard(choice)));
+    }
+    await sendCard(ctx, cardRequest(found.exercise));
+  });
+
   bot.command("undo", (ctx) => flow.undoCommand(ctx));
   bot.command("memory", (ctx) => flow.memoryCommand(ctx));
   bot.command("usage", (ctx) => flow.usageCommand(ctx));
@@ -261,6 +355,15 @@ export function createBot(deps: BotDeps): Bot {
         ? { kind: "volume" }
         : { kind: "exercise", exerciseId: parsed.exerciseId, metric: "auto" },
     );
+  });
+
+  bot.callbackQuery(/^sh:\d{1,9}$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const parsed = parseShowCallback(ctx.callbackQuery.data);
+    if (!parsed) return;
+    const exercise = await exerciseById(deps.db, parsed.exerciseId);
+    if (!exercise) return void (await ctx.reply(SHOW_UNKNOWN, html));
+    await sendCard(ctx, cardRequest(exercise));
   });
 
   // /readiness, /class and the HSPU card: their own handlers, not the logging flow's.
