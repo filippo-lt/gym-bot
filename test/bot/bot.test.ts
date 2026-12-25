@@ -384,6 +384,7 @@ describe("query commands", () => {
     ["/session yesterday", "2026-10-25"],
     ["/session 2026-11-02", "2026-11-02"],
     ["/session 3/11", "2026-11-03"],
+    ["/session 3 November", "2026-11-03"],
   ])("%s asks for %s", async (command, date) => {
     const { calls, dates, send } = setup();
     await send(command);
