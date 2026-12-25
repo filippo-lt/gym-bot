@@ -147,7 +147,7 @@ export const CHART_UNKNOWN = "I don't know that exercise. Try /chart squat.";
 export const HISTORY_USAGE = "Which exercise? For example: /history squat";
 export const HISTORY_UNKNOWN = "I don't know that exercise. Try /history squat.";
 export const SESSION_USAGE =
-  "Which day? For example: /session mon, /session tomorrow, /session 2026-10-26 or /session 26/10.";
+  "Which day? For example: /session mon, /session tomorrow, /session 26/10 or /session 26 Oct.";
 
 export function formatNext(
   next: NextItem,

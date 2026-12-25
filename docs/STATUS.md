@@ -4,6 +4,10 @@ Where GymBot stands, what is still open, and what comes next. Update this file a
 
 _Last updated: 25 Dec 2026 (release PR #33 and the next plan are live)._
 
+## Dates with month names (25 Dec 2026): PR to `dev`, not deployed
+
+`/session 12 January`, `12 jan`, `Jan 12, 2027`, `12 jan 27` and `12/01/27` now work (found by the owner in live use). Without a year it is still the date closest to today.
+
 ## Go-live of the next plan (25 Dec 2026): live
 
 Run in this order, each step checked: `pnpm backup`, migration `0008`, merge of `dev` to `main` (#33), `pnpm exercises:seed` (81 added, 113 in total), `pnpm plan:seed` with the next plan and its own overrides file, `pnpm telegram:setup`. Every row of the backup is unchanged. The next plan starts Mon 11 Jan 2027; until then the bot shows no session (by design, the days between two plans). The plan files are private and not in this repo.
