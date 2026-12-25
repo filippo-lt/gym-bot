@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   editLastInputSchema,
   getAlternativesInputSchema,
+  getCoachFactsInputSchema,
   getExerciseHistoryInputSchema,
   getSessionInputSchema,
   type LoggingBackend,
@@ -29,6 +30,7 @@ export type ToolName =
   | "render_chart"
   | "show_exercise"
   | "offer_review"
+  | "get_coach_facts"
   | "log_sets"
   | "edit_last_entry"
   | "undo_last_entry"
@@ -48,6 +50,7 @@ export const READ_TOOLS: readonly string[] = [
   "render_chart",
   "show_exercise",
   "offer_review",
+  "get_coach_facts",
 ];
 
 export function inputSchema(schema: z.ZodType): ToolDef["input_schema"] {
@@ -97,6 +100,12 @@ export const TOOLS: ToolDef[] = [
     description:
       "Read-only. For general questions about how training is going ('how is my training going?', 'review my training', 'am I making progress overall?'). The bot sends buttons to pick the period of a coach review: end your turn with NO text. Not for one exercise (render_chart).",
     input_schema: inputSchema(z.strictObject({})),
+  },
+  {
+    name: "get_coach_facts",
+    description:
+      "Read-only. The facts for a coaching question: 'why do I feel X in my Y?', 'should my knees ...?', 'is it normal that ...?', 'I feel it in my ...'. Returns the last 14 and next 7 days of training, the last coach review, and for one exercise its tips, common mistake, saved limitations, last sessions and planned dates. Give exercise only when the question is about one (said = the user's words, slug only when sure). pain = true when the user mentions pain or something hurting. You then answer in text. Not for 'show me X' or 'how do I do X' (show_exercise).",
+    input_schema: inputSchema(getCoachFactsInputSchema),
   },
   {
     name: "log_sets",
@@ -222,6 +231,11 @@ export async function executeTool(
     }
     case "offer_review":
       return fromRead(await backend.offerReview());
+    case "get_coach_facts": {
+      const p = getCoachFactsInputSchema.safeParse(rawInput);
+      if (!p.success) return invalid(p.error);
+      return fromRead(await backend.getCoachFacts(p.data));
+    }
     case "save_memory": {
       const p = saveMemoryInputSchema.safeParse(rawInput);
       if (!p.success) return invalid(p.error);

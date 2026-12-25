@@ -21,7 +21,7 @@ import { trainingDate, weekdayOf } from "../domain/calendar.js";
 import type { Db } from "../logging/db.js";
 import { dateLabel } from "../logging/describe.js";
 import { listMemory } from "../logging/memory.js";
-import { loadVersionIndex, planDaysFromIndex } from "../plan/effective.js";
+import { loadVersionIndex, type PlanDay, planDaysFromIndex } from "../plan/effective.js";
 import { addDays } from "../plan-import/build-plan.js";
 import { hspuState } from "../progression/hspu.js";
 import {
@@ -40,6 +40,8 @@ import type { Review } from "./types.js";
 
 /** A day with only these is not a missed session when nothing is logged. */
 const NOT_TRAINING = new Set(["warmup", "mobility", "recovery"]);
+export const isTrainingDay = (d: PlanDay) =>
+  d.kind === "day" && d.items.some((i) => i.options.some((o) => !NOT_TRAINING.has(o.type)));
 export const MAX_EXERCISES = 20;
 export const MAX_LINES = 8;
 /** More sessions of one exercise than any period can hold. */
@@ -100,7 +102,7 @@ export interface FactsRequest {
 const mondayOf = (date: string) =>
   DateTime.fromISO(date, { zone: "utc" }).startOf("week").toISODate() as string;
 
-function datesBetween(from: string, to: string): string[] {
+export function datesBetween(from: string, to: string): string[] {
   const out: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
@@ -204,11 +206,7 @@ export async function loadFacts(db: Db, req: FactsRequest): Promise<ReviewFacts>
       plan_week: weekInfo[i]?.week ?? null,
       phase: weekInfo[i]?.phase ?? null,
       planned_training_days: days.filter(
-        (d) =>
-          d.kind === "day" &&
-          inWeek(d.date) &&
-          over(d.date) &&
-          d.items.some((i) => i.options.some((o) => !NOT_TRAINING.has(o.type))),
+        (d) => d.kind === "day" && inWeek(d.date) && over(d.date) && isTrainingDay(d),
       ).length,
       days_trained: trained.filter(inWeek).length,
       planned_items_skipped: skipped.filter((s) => inWeek(s.date)).length,
@@ -220,19 +218,7 @@ export async function loadFacts(db: Db, req: FactsRequest): Promise<ReviewFacts>
   const numbers = (keep: (w: NonNullable<(typeof weekInfo)[number]>) => boolean) =>
     weekInfo.flatMap((w) => (w && keep(w) ? [w.week] : []));
 
-  // Readiness: the level frozen for each day (the newest derived row wins).
-  const levels = await db
-    .select({ date: readinessLogs.date, level: readinessLogs.level })
-    .from(readinessLogs)
-    .where(
-      and(
-        eq(readinessLogs.source, "derived"),
-        gte(readinessLogs.date, from),
-        lte(readinessLogs.date, to),
-      ),
-    )
-    .orderBy(asc(readinessLogs.date), asc(readinessLogs.id));
-  const byDate = new Map(levels.map((l) => [l.date, l.level]));
+  const byDate = await readinessLevels(db, from, to);
   const count = (level: string) => [...byDate.values()].filter((l) => l === level).length;
 
   const bodyweight = await db
@@ -313,6 +299,22 @@ export async function loadFacts(db: Db, req: FactsRequest): Promise<ReviewFacts>
         }
       : null,
   };
+}
+
+/** Readiness: the level frozen for each day (the newest derived row wins), oldest first. */
+export async function readinessLevels(db: Db, from: string, to: string) {
+  const levels = await db
+    .select({ date: readinessLogs.date, level: readinessLogs.level })
+    .from(readinessLogs)
+    .where(
+      and(
+        eq(readinessLogs.source, "derived"),
+        gte(readinessLogs.date, from),
+        lte(readinessLogs.date, to),
+      ),
+    )
+    .orderBy(asc(readinessLogs.date), asc(readinessLogs.id));
+  return new Map(levels.map((l) => [l.date, l.level]));
 }
 
 async function pullupGate(db: Db, env: PlanEnv, today: string): Promise<string | null> {

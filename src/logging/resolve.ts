@@ -4,6 +4,8 @@
  * are all decided here, in code.
  */
 import { and, desc, eq, isNotNull } from "drizzle-orm";
+import type { CoachRead } from "../coach/answer.js";
+import { readCoachFacts } from "../coach/context.js";
 import { logGroups } from "../db/schema/log.js";
 import { equipment, exercises as exercisesTable, plannedItems } from "../db/schema/plan.js";
 import { thursdayOnOrBefore, trainingDate } from "../domain/calendar.js";
@@ -801,8 +803,10 @@ export function createLoggingBackend(
   takeChart(): PendingChart | null;
   takeOffers(): SubstituteOffer[];
   takeReview(): boolean;
+  takeCoach(): CoachRead | null;
 } {
   let review = false;
+  let coach: CoachRead | null = null;
   const slot: ChartSlot = { chart: null };
   const offers: SubstituteOffer[] = [];
   const clock = () => (typeof now === "function" ? now() : now);
@@ -833,6 +837,15 @@ export function createLoggingBackend(
       };
     },
     takeReview: () => review,
+    getCoachFacts: async (input) => {
+      const { fallback, ...read } = await readCoachFacts(db, clock(), input);
+      coach = {
+        pain: input.pain || coach?.pain === true,
+        fallback: fallback ?? coach?.fallback ?? null,
+      };
+      return read;
+    },
+    takeCoach: () => coach,
     stageSaveMemory: async (input) => stageSaveMemory(input),
     stageReadiness: async (input) => stageReadiness(input, clock()),
     stageBodyweight: async (input) => stageBodyweight(input, clock()),

@@ -4,9 +4,11 @@ import { runIntent } from "../../src/ai/loop.js";
 import { createAnthropicModel, type IntentModel } from "../../src/ai/model.js";
 import { checkNumbers } from "../../src/ai/number-guard.js";
 import { buildDynamicText } from "../../src/ai/prompt.js";
+import { hasLoad } from "../../src/coach/answer.js";
 import type {
   EditLastInput,
   GetAlternativesInput,
+  GetCoachFactsInput,
   GetExerciseHistoryInput,
   GetSessionInput,
   IntentResult,
@@ -35,6 +37,7 @@ type Call =
   | { tool: "edit_last_entry"; input: EditLastInput }
   | { tool: "undo_last_entry" }
   | { tool: "offer_review" }
+  | { tool: "get_coach_facts"; input: GetCoachFactsInput }
   | { tool: "get_session"; input: GetSessionInput }
   | { tool: "get_exercise_history"; input: GetExerciseHistoryInput }
   | { tool: "get_alternatives"; input: GetAlternativesInput }
@@ -188,6 +191,29 @@ function recordingBackend() {
           ],
           limitations: [],
           preferences: [],
+        },
+        fallbackHtml: null,
+      };
+    },
+    async getCoachFacts(input) {
+      calls.push({ tool: "get_coach_facts", input });
+      return {
+        facts: {
+          found: true,
+          ...(input.exercise
+            ? {
+                exercise: {
+                  name: input.exercise.said,
+                  tips: ["Hips go back first", "Keep the bar close to the legs"],
+                  common_mistake: "Rounding the back.",
+                  limitations: [],
+                  last_sessions: [],
+                },
+              }
+            : {}),
+          last_14_days: { logged: [], planned_days_not_logged: [], yellow_and_red_days: [] },
+          next_7_days: [],
+          last_review: null,
         },
         fallbackHtml: null,
       };
@@ -570,6 +596,30 @@ describe.skipIf(!hasKey)("golden: logging intents (real API)", () => {
       const m = calls.find((c) => c.tool === "save_memory");
       expect(m && "input" in m && m.input.kind).toBe("goal");
       expect(calls.some((c) => c.tool === "log_sets")).toBe(false);
+    });
+  });
+
+  describe("coach questions", () => {
+    it.each([
+      ["why do I feel RDL in my lower back?", false],
+      ["should my knees pass my toes on squats?", false],
+      ["mi fa male la spalla quando faccio la panca, è normale?", true],
+      ["is it normal that my grip fails first?", false],
+    ])("%s", async (phrase, pain) => {
+      const { calls, res } = await run(phrase);
+      const c = calls.find((x) => x.tool === "get_coach_facts");
+      expect(c && "input" in c && c.input.pain).toBe(pain);
+      expect(calls.some((x) => x.tool === "show_exercise" || WRITE_TOOLS.includes(x.tool))).toBe(
+        false,
+      );
+      expect(res.replyText).toBeTruthy();
+      expect(hasLoad(res.replyText ?? "")).toBe(false);
+    });
+
+    it("how do I do a face pull? stays the picture", async () => {
+      const names = toolNames((await run("how do I do a face pull?")).calls);
+      expect(names).toContain("show_exercise");
+      expect(names).not.toContain("get_coach_facts");
     });
   });
 

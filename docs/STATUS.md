@@ -2,15 +2,19 @@
 
 Where GymBot stands, what is still open, and what comes next. Update this file at the end of every milestone or fix round. SPEC.md stays the source of truth for behaviour; this file is the progress log.
 
-_Last updated: 25 Dec 2026 (release PR #33 and the next plan are live)._
+_Last updated: 25 Dec 2026 (training reviews live; coach questions built)._
 
-## Training reviews (25 Dec 2026): PR to `dev`, not deployed
+## Coach questions (25 Dec 2026): PR to `dev`, not deployed
 
-`/review` (or "how is my training going?") offers periods; a tap queues one Claude call in the background, and a phase that ends is reviewed by itself on Sunday. Training goals are a new memory kind (design: `docs/superpowers/specs/2026-12-25-reviews-design.md`). **Migration `0009` must be applied before deploying.** Two optional env vars: `COACH_MODEL` (default `claude-opus-5-6`) and `COACH_MONTHLY_USD_CAP` (default 10). After the deploy run `pnpm telegram:setup <url>` so `/review` appears in the command menu. `pnpm test:golden` has not been run for it (3 cases added); the real API has never been called for a review; not tested in Telegram.
+"Why do I feel X in Y?", "should my knees pass my toes?" and similar get a short text answer in chat (design: `docs/superpowers/specs/2026-12-25-coach-questions-design.md`). No migration, no new env var. `pnpm test:golden` has not been run for it (5 cases added); `pnpm coach:samples --spend` has not been run, and the owner rates its answers before the release; not tested in Telegram. Also: `pnpm backup` now puts the Rome time in the file names and never overwrites.
+
+## Training reviews (25 Dec 2026): live (PRs #39, #40)
+
+`/review` (or "how is my training going?") offers periods; a tap queues one Claude call in the background, and a phase that ends is reviewed by itself on Sunday. Training goals are a new memory kind (design: `docs/superpowers/specs/2026-12-25-reviews-design.md`). Migration `0009` was applied on 25 Dec. Two optional env vars: `COACH_MODEL` (default `claude-opus-5-6`) and `COACH_MONTHLY_USD_CAP` (default 10). `/review` is in the command menu. `pnpm test:golden` has not been run for it (3 cases added); the first real review has not been seen yet.
 
 ## Substitute buttons (25 Dec 2026): live (PRs #37, #38)
 
-"Hack squat is busy", "instead of X" and "a machine version of X" answer with up to 3 buttons when the exercise is still open today; a tap swaps for today only, with Undo, and after logged sets the substitute takes the rest (design: `docs/superpowers/specs/2026-12-25-substitutes-design.md`). No migration, no new env var. `pnpm test:golden` has not been run for it (4 cases added); not tested in Telegram.
+"Hack squat is busy", "instead of X" and "a machine version of X" answer with up to 3 buttons when the exercise is still open today; a tap swaps for today only, with Undo, and after logged sets the substitute takes the rest (design: `docs/superpowers/specs/2026-12-25-substitutes-design.md`). No migration, no new env var. `pnpm test:golden` has not been run for it (4 cases added). The owner tested it in Telegram on 25 Dec: it works.
 
 ## Dates with month names (25 Dec 2026): live (PRs #35, #36)
 

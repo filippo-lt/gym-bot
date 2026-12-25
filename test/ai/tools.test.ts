@@ -12,6 +12,7 @@ describe("tool schemas", () => {
       "render_chart",
       "show_exercise",
       "offer_review",
+      "get_coach_facts",
       "log_sets",
       "edit_last_entry",
       "undo_last_entry",
@@ -39,6 +40,28 @@ describe("tool schemas", () => {
   it("does not make defaulted fields required", () => {
     const log = TOOLS.find((t) => t.name === "log_sets");
     expect(log?.input_schema.required).toEqual(["exercise", "sets"]);
+  });
+});
+
+describe("get_coach_facts", () => {
+  it("needs pain; the exercise is optional", async () => {
+    const t = TOOLS.find((x) => x.name === "get_coach_facts");
+    expect(t?.input_schema.required).toEqual(["pain"]);
+    expect(t?.input_schema.properties).toHaveProperty("exercise");
+    expect(READ_TOOLS).toContain("get_coach_facts");
+    const b = fakeBackend();
+    expect((await executeTool("get_coach_facts", { pain: false }, b)).isError).toBe(false);
+    const one = { exercise: { said: "rdl" }, pain: true };
+    expect((await executeTool("get_coach_facts", one, b)).isError).toBe(false);
+    expect((await executeTool("get_coach_facts", {}, b)).isError).toBe(true);
+    expect(b.calls).toEqual(["coach:-:false", "coach:rdl:true"]);
+  });
+
+  it("is told apart from show_exercise in the prompt", () => {
+    const rules = buildSystem(promptStatic, promptContext)[0]?.text ?? "";
+    expect(rules).toContain("call get_coach_facts, not show_exercise");
+    expect(rules).toContain("Never say a load");
+    expect(rules).not.toContain("form or technique questions");
   });
 });
 

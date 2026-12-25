@@ -12,5 +12,8 @@ dist
 # Generated backups (never commit)
 /backups/
 
+# Coach sample answers (personal data, never commit)
+/.coach-samples/
+
 # Plan agent work directory (drafts, inputs, run results)
 /.plan-agent/

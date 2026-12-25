@@ -20,7 +20,7 @@ No extra Claude call and no new model: the normal chat loop reads one more tool.
 Input: `exercise?: { said, slug? }`, `pain: boolean`. Output, all computed by code, read only, sequential reads:
 
 - `exercise`: name, muscles, tips, common mistake, note, saved limitations that matter (`relevantLimits`), up to 3 last sessions of the last 28 days (the `historyLine` text), dates in the next 7 days where it is planned. An `EXTRA_GUIDES` name works too. Unknown exercise: the usual `notFound`.
-- `last_14_days`: per day with something logged: date, exercise names, sets per exercise, class heavy groups; planned training days without a log; YELLOW and RED days.
+- `last_14_days`: per day with something logged: date, exercise names, sets per exercise, class heavy groups; planned training days without a log (never a class that was not reported); YELLOW and RED days.
 - `next_7_days`: per plan day, the exercise names.
 - `last_review`: `stuck` and `changes` of the last sent review, only for 30 days after it finished.
 
@@ -30,10 +30,10 @@ Goals, limitations and preferences are already in every prompt and are not repea
 
 Applies when `get_coach_facts` was read, nothing is staged, and the model wrote text:
 
-1. **No loads.** A number with a load unit (kg, kilos, chili, lb, %) rejects the answer, even if the number is in the facts.
-2. **Other numbers** must be in the facts (the existing number guard, but only with this run's tool results, the user's message and the prompt's item texts), or be a technique number: directly followed by a unit of time, length or angle (seconds, cm, degrees, also in Italian).
+1. **No loads.** A weight unit (kg, kilos, chili, lb), with or without digits, or a percentage rejects the answer, even if the number is in the facts.
+2. **Other numbers** must be in the facts (the existing number guard, but only with this run's tool results, the user's message the prompt's item texts and the saved goals, limitations and preferences; loads in them prove no number), or be a technique number: directly followed by a unit of time, length or angle (seconds, cm, degrees, also in Italian).
 3. A rejected or empty answer falls back to a code-built one: the written tips and the common mistake of the exercise; without an exercise, "Sorry, I can't answer that well. Try asking about one exercise."
-4. **Pain line** last, after the model's text or the fallback, when the tool got `pain: true` or the user's message has a pain word (word list in code, English and Italian). In the user's language is not possible in code: English, like all fixed texts.
+4. **Pain line** last (with a card staged in the same message: as its own message before the card), after the model's text or the fallback, when the tool got `pain: true` or the user's message has a pain word (word list in code, English and Italian). In the user's language is not possible in code: English, like all fixed texts.
 
 Prompt rules: never diagnose, never say a load, never say the plan was changed; offer (do not stage) a swap or a lighter day in words; say when the facts are thin.
 
