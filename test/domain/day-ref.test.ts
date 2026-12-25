@@ -68,6 +68,67 @@ describe("parseDayArg", () => {
     expect(ok("29/02", "2027-12-01")).toBe("2028-02-29");
   });
 
+  it.each([
+    "12 jan",
+    "12 January",
+    "jan 12",
+    "January 12",
+    "  12   JAN ",
+    "12th january",
+    "Jan 12th",
+    "12 jan.",
+    "12/01",
+    "12 jan 27",
+    "12 jan 2027",
+    "12 jan. 2027",
+    "Jan 12, 2027",
+    "january 12 ,27",
+    "12/01/27",
+    "12/01/2027",
+  ])("%s is 12 January 2027 seen from Christmas 2026", (arg) => {
+    expect(ok(arg, "2026-12-25")).toBe("2027-01-12");
+  });
+
+  it("knows every month, short and full", () => {
+    const full =
+      "january february march april may june july august september october november december";
+    full.split(" ").forEach((name, i) => {
+      const date = `2026-${String(i + 1).padStart(2, "0")}-05`;
+      expect(ok(`5 ${name} 2026`, MON)).toBe(date);
+      expect(ok(`${name.slice(0, 3)} 5 2026`, MON)).toBe(date);
+    });
+    expect(ok("5 sept 2026", MON)).toBe("2026-09-05");
+    expect(ok("sept. 5 2026", MON)).toBe("2026-09-05");
+  });
+
+  it("a month name with a year or without", () => {
+    expect(ok("12 jan 2025", MON)).toBe("2025-01-12");
+    expect(ok("29 Feb", "2027-12-01")).toBe("2028-02-29");
+  });
+
+  it.each(["31 feb", "0 jan", "32 january", "29 feb 2027", "31/02/27"])(
+    "%s is not a real date",
+    (arg) => {
+      expect(parseDayArg(arg, MON)).toEqual({ ok: false, error: `${arg} is not a real date.` });
+    },
+  );
+
+  it.each([
+    "12 foo",
+    "jan",
+    "12 13 jan",
+    "12 jan 1",
+    "12 jan 027",
+    "jan 1227",
+    "jan12",
+    "12 january.",
+    "12/01/027",
+  ])("%s is not understood", (arg) => {
+    const r = parseDayArg(arg, MON);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toContain(`I don't understand "${arg}".`);
+  });
+
   it("rejects impossible and unknown input with a message", () => {
     for (const bad of ["31/02", "32/01", "13/13", "someday", "", "  ", "mon tue", "2026/10/19"]) {
       const r = parseDayArg(bad, MON);
