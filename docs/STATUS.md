@@ -4,7 +4,11 @@ Where GymBot stands, what is still open, and what comes next. Update this file a
 
 _Last updated: 25 Dec 2026 (release PR #33 and the next plan are live)._
 
-## Dates with month names (25 Dec 2026): PR to `dev`, not deployed
+## Substitute buttons (25 Dec 2026): PR to `dev`, not deployed
+
+"Hack squat is busy", "instead of X" and "a machine version of X" answer with up to 3 buttons when the exercise is still open today; a tap swaps for today only, with Undo, and after logged sets the substitute takes the rest (design: `docs/superpowers/specs/2026-12-25-substitutes-design.md`). No migration, no new env var. `pnpm test:golden` has not been run for it (4 cases added); not tested in Telegram.
+
+## Dates with month names (25 Dec 2026): live (PRs #35, #36)
 
 `/session 12 January`, `12 jan`, `Jan 12, 2027`, `12 jan 27` and `12/01/27` now work (found by the owner in live use). Without a year it is still the date closest to today.
 

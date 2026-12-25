@@ -145,6 +145,15 @@ describe("read tools", () => {
     expect((await run("machine version")).isError).toBe(false);
     expect((await run("x".repeat(101))).isError).toBe(true);
   });
+
+  it("get_alternatives takes busy and up to 5 option slugs", async () => {
+    const b = fakeBackend();
+    const run = (over: object) =>
+      executeTool("get_alternatives", { exercise: { said: "fp" }, ...over }, b);
+    expect((await run({ busy: true, options: ["a", "b", "c", "d", "e"] })).isError).toBe(false);
+    expect((await run({ options: ["a", "b", "c", "d", "e", "f"] })).isError).toBe(true);
+    expect((await run({ busy: "yes" })).isError).toBe(true);
+  });
 });
 
 describe("save_memory", () => {

@@ -75,7 +75,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "get_alternatives",
     description:
-      "Read-only. Returns facts for 'what can I do instead of X': the exercise, its movement tags, where it is planned, other catalog exercises with the same movement pattern, and the user's saved limitations and preferences. Give exercise.said and slug only when sure; 'want' is what the user asked for in their words (e.g. 'machine version').",
+      "Read-only. For 'X is busy', 'what can I do instead of X' or 'a machine version of X'. Give exercise.said and slug only when sure; 'want' is what the user asked for in their words (e.g. 'machine version'); busy = true when X is busy or taken; options = up to 5 catalog slugs you would use instead, best first. If X is still to do today, the bot sends buttons and the result says buttons_sent: end with no text. Otherwise it returns facts: the exercise, its movement tags, where it is planned, other catalog exercises with the same movement pattern, and the user's saved limitations and preferences.",
     input_schema: inputSchema(getAlternativesInputSchema),
   },
   {

@@ -47,8 +47,8 @@ const NON_MOVEMENT_TAGS = new Set([
 ]);
 const MAX_SAME_PATTERN = 15;
 /** Types that can stand in for each other when there is no movement tag. */
-const STRENGTH_TYPES = new Set(["weighted", "bodyweight_reps", "bodyweight_plus", "timed"]);
-const FRONT_LEVER_SLUGS = new Set(FRONT_LEVER_STEPS.map((s) => s.slug));
+export const STRENGTH_TYPES = new Set(["weighted", "bodyweight_reps", "bodyweight_plus", "timed"]);
+export const FRONT_LEVER_SLUGS = new Set(FRONT_LEVER_STEPS.map((s) => s.slug));
 
 /** Catalog tags per slug. An OR name counts only when its options train the same muscle group with one tag. */
 const CATALOG_TAGS = new Map<string, string[]>();
@@ -124,7 +124,9 @@ export async function getAlternativeFacts(
     });
   }
 
-  const samePatternInCatalog = await samePattern(db, ex.e, movementTags, version?.versionId);
+  const samePatternInCatalog = (await samePattern(db, ex.e, movementTags, version?.versionId))
+    .slice(0, MAX_SAME_PATTERN)
+    .map(({ slug, name, equipment }) => ({ slug, name, equipment }));
 
   const memory = await listMemory(db);
   return {
@@ -144,12 +146,13 @@ export async function getAlternativeFacts(
   };
 }
 
-async function samePattern(
+/** Every exercise of the same pattern, best first. */
+export async function samePattern(
   db: Db,
   self: { id: number; slug: string; muscleGroup: string },
   movementTags: string[],
   versionId: number | undefined,
-): Promise<AlternativeFacts["samePatternInCatalog"]> {
+) {
   const all = await db
     .select({
       id: exercises.id,
@@ -192,8 +195,7 @@ async function samePattern(
   return all
     .filter(matches)
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-    .slice(0, MAX_SAME_PATTERN)
-    .map((e) => ({ slug: e.slug, name: e.name, equipment: e.equipmentName }));
+    .map((e) => ({ id: e.id, slug: e.slug, name: e.name, equipment: e.equipmentName }));
 }
 
 /** Exercises of the version's single-option items: an OR item would pull in another pattern. */

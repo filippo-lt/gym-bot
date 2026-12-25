@@ -57,6 +57,7 @@ import type {
   SetBandKgInput,
   StagedAction,
   StageResult,
+  SubstituteOffer,
   SwapExerciseInput,
   UndoLastInput,
 } from "./types.js";
@@ -796,8 +797,9 @@ export function createLoggingBackend(
   db: Db,
   now: Date | (() => Date),
   options: BackendOptions = {},
-): LoggingBackend & { takeChart(): PendingChart | null } {
+): LoggingBackend & { takeChart(): PendingChart | null; takeOffers(): SubstituteOffer[] } {
   const slot: ChartSlot = { chart: null };
+  const offers: SubstituteOffer[] = [];
   const clock = () => (typeof now === "function" ? now() : now);
   const blocked = (): StageResult | null =>
     options.openPending
@@ -808,7 +810,13 @@ export function createLoggingBackend(
   return {
     getSession: (input: GetSessionInput) => readSession(db, clock(), input),
     getExerciseHistory: (input) => readExerciseHistory(db, clock(), input),
-    getAlternatives: (input) => readAlternatives(db, input, clock()),
+    getAlternatives: async (input) => {
+      const { offer, ...read } = await readAlternatives(db, input, clock());
+      // Two busy machines get one card each; the same one twice stays one card.
+      if (offer && !offers.some((o) => o.from.id === offer.from.id)) offers.push(offer);
+      return read;
+    },
+    takeOffers: () => offers,
     renderChart: (input) => readRenderChart(db, clock(), input, slot, options.buildChart),
     showExercise: (input) => readShowExercise(db, clock(), input, slot, options.buildCard),
     takeChart: () => slot.chart,

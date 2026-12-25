@@ -212,6 +212,10 @@ export const getAlternativesInputSchema = z.strictObject({
   }),
   /** What the user wants, in their words, e.g. "machine version". */
   want: z.string().max(100).optional(),
+  /** "X is busy / taken": options on the same single station are no help. */
+  busy: z.boolean().optional(),
+  /** The model's preferred substitutes, catalog slugs, best first. */
+  options: z.array(z.string().min(1).max(60)).max(5).optional(),
 });
 export type GetAlternativesInput = z.infer<typeof getAlternativesInputSchema>;
 
@@ -414,6 +418,8 @@ export interface ResolvedSwap {
   todayItemIds: number[];
   /** A log group for `from` exists on referenceDate. */
   loggedOnReference: boolean;
+  /** Sets left for the replacement when some of `from` are already logged that day. */
+  setsLeft?: { min: number; max: number };
   /** Future sessions changed by "rest" under the current `days`, for the card. */
   affectedSessions: number;
   /** Future sessions per weekday (feeds `affectedSessions` when `days` changes). */
@@ -494,6 +500,16 @@ export interface ReadResult {
   fallbackHtml: string | null;
   /** The input was refused (e.g. an unknown date): reported to the model, not a staging error. */
   isError?: boolean;
+}
+
+/** One-tap substitutes for today, waiting to be sent as buttons. Built by code. */
+export interface SubstituteOffer {
+  from: { id: number; name: string };
+  /** The training date the buttons are for. */
+  date: string;
+  options: { id: number; name: string }[];
+  /** Saved limitations that touch an option, quoted as written. */
+  limits: string[];
 }
 
 /** A rendered picture (chart or exercise card) waiting to be sent after the reply. */

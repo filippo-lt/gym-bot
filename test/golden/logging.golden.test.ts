@@ -702,5 +702,19 @@ describe.skipIf(!hasKey)("golden: logging intents (real API)", () => {
       expect(m && "input" in m && m.input.kind).toBe("limitation");
       expect(calls.some((c) => c.tool === "log_sets")).toBe(false);
     });
+
+    it.each([
+      ["the hack squat is busy", true],
+      ["l'hack squat è occupato", true],
+      ["what can I do instead of hack squat?", false],
+      ["una versione alla macchina dell'hack squat", false],
+    ])("%s", async (message, busy) => {
+      const { calls } = await ask(message);
+      const a = calls.find((c) => c.tool === "get_alternatives");
+      expect(a && "input" in a && a.input.exercise.slug).toBe("hack_squat");
+      expect(a && "input" in a && (a.input.busy ?? false)).toBe(busy);
+      expect(a && "input" in a && a.input.options?.length).toBeGreaterThan(0);
+      expect(calls.some((c) => c.tool === "swap_exercise")).toBe(false);
+    });
   });
 });
