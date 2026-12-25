@@ -103,7 +103,7 @@ export interface ReadinessItemChange {
   hidden?: boolean;
   hiit?: { rounds: number; work_s: number; rest_s: number } | null;
   rirMid?: number;
-  easy?: { sets: 2; rirMin: 3; rirMax: 4 };
+  easy?: { sets: number; rirMin: 3; rirMax: 4 };
 }
 
 const MAIN_TAGS = new Set([
@@ -132,7 +132,7 @@ const isSkill = (i: ItemTarget) =>
  * Apply the level to items (SPEC 5.6c table). Returns, per plannedItemId, what changes; GREEN returns an empty map.
  * - YELLOW: hide `Low` (skill work is cut last: never hidden here), HIIT rounds halved rounded down (8 -> 4; 0 rounds
  *   -> hidden), main lifts keep reps and get `rirMid: 2.5` (the engine recomputes the load).
- * - RED: keep skill_strength/skill_practice (as `easy`: 2 sets RIR 3-4), mobility, warm-up/recovery and class items
+ * - RED: keep skill_strength/skill_practice (as `easy`: 2 sets RIR 3-4, never more than planned), mobility, warm-up/recovery and class items
  *   untouched; everything else, HIIT included, is hidden. Never filtered by priority (Wednesday's PRIMARY is HIIT).
  * - `restDay`: Friday, RED, and nothing but warm-ups left. `classAdvice`: RED on Thursday ("go easy in class or skip").
  * `isMainLift` overrides the default heuristic (the engine knows `ExerciseInfo.isMainLift`).
@@ -165,7 +165,8 @@ export function applyReadiness(
       if (item.hiit || t.includes("hiit"))
         perItem.set(item.plannedItemId, { hidden: true, hiit: null });
       else if (isSkill(item)) {
-        perItem.set(item.plannedItemId, { easy: { sets: 2, rirMin: 3, rirMax: 4 } });
+        const sets = Math.min(2, item.setsMin ?? item.setsMax ?? 2);
+        perItem.set(item.plannedItemId, { easy: { sets, rirMin: 3, rirMax: 4 } });
         kept++;
       } else if (t.includes("mobility")) kept++;
       else if (t.includes("warmup") || t.includes("recovery") || t.includes("class")) {

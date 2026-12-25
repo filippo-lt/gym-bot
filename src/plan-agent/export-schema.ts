@@ -17,6 +17,7 @@ const position = z
 export const TAGS = [
   "skill_strength",
   "skill_practice",
+  "front_lever",
   "vertical_pull",
   "vertical_press",
   "horizontal_press",

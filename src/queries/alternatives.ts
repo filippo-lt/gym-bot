@@ -43,6 +43,7 @@ const NON_MOVEMENT_TAGS = new Set([
   "hiit",
   "skill_strength",
   "skill_practice",
+  "front_lever",
 ]);
 const MAX_SAME_PATTERN = 15;
 /** Types that can stand in for each other when there is no movement tag. */

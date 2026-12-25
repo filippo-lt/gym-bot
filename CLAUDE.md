@@ -66,9 +66,11 @@ Scripts load `.env.local`, then `.env`, via `scripts/load-env.ts`. Production co
 
 ### Progression in the bot (M5, `src/progression/`, `src/bot/inputs-flow.ts`)
 
+- Friday and RED (`friday.ts`, `readiness.ts`): the tag mapping lives in `friday.ts` (`HEAVY_TAGS`, re-exported by `format.ts`); `front_lever` is a tag beside `skill_strength` and, for alternatives, not a movement tag. No reduction raises the planned sets.
 - `/today`, `/short`, `/session`, `/next` render the engine's adjusted session (`loadSessionAdvice` → `src/bot/format.ts`, texts in `src/bot/progression-format.ts`). Today: readiness is frozen from 05:00 (`freezeReadiness`) and suggestions are stored (`ensureSuggestions`). Past dates show the stored suggestions only; future dates show the plan. While an item is open, its plan note is the last line of its block (`planNote` in `format.ts`, shared with `get_session`'s `plan_note`; a swapped item names the planned exercise, found through `planName` / `PLAN_NAME_MAP`).
 - Before a log is written, `executeActions` freezes the day's readiness and stores today's suggestions (outside the transaction). The log group then gets `suggestion_id` and `readiness_level`. The far-off check compares with the stored suggestion first, then the last session. After every write, undo, edit, RIR/clean tap and history import, `refreshUserState` rebuilds the pull-up gate and the HSPU step.
 - Band colours live in `log_entries.band` (`assist_kg` null while unmapped) and map to kg through `equipment.bands`. The first saved log with an unmapped colour triggers one question; the answer is the `set_band_kg` tool (confirm card).
+- HSPU advance needs every set at max(row's top reps, step's `defaultRepsMin`); sessions on an `easy` planned item (`SessionRec.isEasy`, used only there), deload and test ones are not counted.
 - An accepted `hspu_advance` proposal counts as the current HSPU step until a newer HSPU log (`acceptedHspuStep`).
 - `log_readiness`, `log_bodyweight` and a heavy-only text `log_class` save directly with an Undo (`uw:`), like a log. A `log_class` with moves, or any voice-origin write, goes through a card.
 
