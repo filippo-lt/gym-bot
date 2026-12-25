@@ -14,6 +14,7 @@ import {
 import { equipment, hspuLadder, plannedItems } from "../db/schema/plan.js";
 import { readinessLogs } from "../db/schema/progression.js";
 import { trainingDate } from "../domain/calendar.js";
+import { loggedSets, planDayOn } from "../plan/effective.js";
 import { executeSwap } from "../plan/swap-execute.js";
 import { loadFrozenLevel } from "../progression/load-history.js";
 import { ensureSuggestions, freezeReadiness, refreshUserState } from "../progression/store.js";
@@ -188,6 +189,29 @@ async function recordedItemBefore(
 }
 
 /**
+ * A swapped item whose remaining logs are all of the replaced exercise is still open: it goes back
+ * to planned when the substitute's last log goes.
+ */
+async function reopenSwapped(q: Q, sessionDate: string, plannedItemId: number): Promise<void> {
+  const day = await planDayOn(q, sessionDate);
+  const item =
+    day.kind === "day" ? day.items.find((i) => i.plannedItemId === plannedItemId) : undefined;
+  if (!item?.swappedToday) return;
+  const sets = await loggedSets(q, [sessionDate], [plannedItemId]);
+  if (sets.some((s) => item.options.some((o) => o.id === s.exerciseId))) return;
+  await q
+    .update(sessionItems)
+    .set({ status: "planned" })
+    .where(
+      and(
+        eq(sessionItems.sessionDate, sessionDate),
+        eq(sessionItems.plannedItemId, plannedItemId),
+        eq(sessionItems.status, "done"),
+      ),
+    );
+}
+
+/**
  * Undoes markItemDone when no group is left for that planned item: a row that did not exist
  * before is deleted (bot rows only), one that did is put back as it was. Without a record
  * (legacy ledger rows) only a bot row is deleted, so an imported one always survives.
@@ -204,7 +228,10 @@ async function cleanupSessionItem(
     .from(logGroups)
     .where(and(eq(logGroups.sessionDate, sessionDate), eq(logGroups.plannedItemId, plannedItemId)))
     .limit(1);
-  if (other) return;
+  if (other) {
+    await reopenSwapped(q, sessionDate, plannedItemId);
+    return;
+  }
   const key = and(
     eq(sessionItems.sessionDate, sessionDate),
     eq(sessionItems.plannedItemId, plannedItemId),
@@ -696,6 +723,31 @@ export async function recordEchoMessage(
         sql`${writeLedger.result}->>'kind' = 'log'`,
       ),
     );
+}
+
+/** Remembers which substitute offer a swap came from, so a second tap on it leaves the message alone. */
+export async function recordOfferMessage(db: Q, sourceKey: string, messageId: number) {
+  await db
+    .update(writeLedger)
+    .set({
+      result: sql`${writeLedger.result} || ${JSON.stringify({ offerMessageId: messageId })}::jsonb`,
+    })
+    .where(and(eq(writeLedger.sourceKey, sourceKey), eq(writeLedger.actionIndex, 0)));
+}
+
+/** True while a swap made from that offer message stands (not undone). */
+export async function swappedFromOffer(db: Q, messageId: number): Promise<boolean> {
+  const [row] = await db
+    .select({ i: writeLedger.actionIndex })
+    .from(writeLedger)
+    .where(
+      and(
+        sql`(${writeLedger.result}->>'offerMessageId')::bigint = ${messageId}`,
+        sql`${writeLedger.result}->>'undone' is null`,
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 /** The echo message recorded for a group's write, if any (old rows and card writes have none). */

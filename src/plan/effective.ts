@@ -6,10 +6,12 @@
  * date while the date is inside its weeks. After its last week, a date belongs to the next plan
  * (as `before_start`) if there is one, else the plan is finished. Before the first plan, the
  * first plan owns the date. Reads are sequential on purpose
- * (session pooler pipelining hazard); nothing here writes or touches logs.
+ * (session pooler pipelining hazard); nothing here writes. Logs are only read for one thing: after a
+ * one-off swap the substitute takes the sets that are left.
  */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray } from "drizzle-orm";
 import { DAY_FOCUS } from "../config/constants.js";
+import { logEntries, logGroups } from "../db/schema/log.js";
 import {
   exercises,
   plannedItemOptions,
@@ -318,6 +320,50 @@ function composeItems(
   });
 }
 
+/** Sets logged per date, planned item and exercise. */
+export function loggedSets(q: Q, dates: string[], itemIds: number[]) {
+  return q
+    .select({
+      sessionDate: logGroups.sessionDate,
+      plannedItemId: logGroups.plannedItemId,
+      exerciseId: logGroups.exerciseId,
+      sets: count(),
+    })
+    .from(logGroups)
+    .innerJoin(logEntries, eq(logEntries.groupId, logGroups.id))
+    .where(and(inArray(logGroups.sessionDate, dates), inArray(logGroups.plannedItemId, itemIds)))
+    .groupBy(logGroups.sessionDate, logGroups.plannedItemId, logGroups.exerciseId);
+}
+
+/**
+ * A swapped item keeps only the sets that are left: what was logged on it that day with an exercise
+ * that is no longer one of its options comes off (never below 1). Undoing the log gives them back.
+ */
+async function takeRemainingSets(q: Q, days: Extract<PlanDay, { kind: "day" }>[]): Promise<void> {
+  const swapped = days.flatMap((d) =>
+    d.items.filter((i) => i.swappedToday).map((item) => ({ date: d.date, item })),
+  );
+  if (swapped.length === 0) return;
+  const rows = await loggedSets(
+    q,
+    [...new Set(swapped.map((s) => s.date))],
+    swapped.map((s) => s.item.plannedItemId),
+  );
+  for (const { date, item } of swapped) {
+    const done = rows
+      .filter(
+        (r) =>
+          r.sessionDate === date &&
+          r.plannedItemId === item.plannedItemId &&
+          !item.options.some((o) => o.id === r.exerciseId),
+      )
+      .reduce((sum, r) => sum + r.sets, 0);
+    if (done === 0) continue;
+    if (item.setsMin !== null) item.setsMin = Math.max(1, item.setsMin - done);
+    if (item.setsMax !== null) item.setsMax = Math.max(1, item.setsMax - done);
+  }
+}
+
 interface DaySlot {
   position: number;
   date: string;
@@ -478,6 +524,10 @@ export async function planDaysFromIndex(
       items: composeItems(rowsOf(s), optionsById, overridesById, known, s.isDeload),
     };
   }
+  await takeRemainingSets(
+    q,
+    out.filter((d) => d.kind === "day"),
+  );
   return out;
 }
 

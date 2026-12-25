@@ -37,6 +37,7 @@ import {
   type GetSessionInput,
   HISTORY_DEFAULT_LAST_N,
   type ReadResult,
+  type SubstituteOffer,
 } from "../logging/types.js";
 import { loadVersionIndex } from "../plan/effective.js";
 import { currentE1rm } from "../progression/e1rm.js";
@@ -50,6 +51,7 @@ import { getAlternativeFacts } from "./alternatives.js";
 import { lookupExercise } from "./exercise-lookup.js";
 import { getExerciseHistory } from "./history.js";
 import { nextItem } from "./plan-overview.js";
+import { buildOffer } from "./substitutes.js";
 
 const range = (min: number | null, max: number | null): string | null =>
   min === null ? null : max === null || max === min ? String(min) : `${min}-${max}`;
@@ -313,10 +315,23 @@ export async function readAlternatives(
   db: Db,
   input: GetAlternativesInput,
   now: Date = new Date(),
-): Promise<ReadResult> {
+): Promise<ReadResult & { offer?: SubstituteOffer }> {
   const found = await lookupExercise(db, input.exercise.said, input.exercise.slug);
   if (found.kind !== "ok") return notFound(found);
-  const facts = await getAlternativeFacts(db, { id: found.exercise.id }, trainingDate(now));
+  const today = trainingDate(now);
+  const facts = await getAlternativeFacts(db, { id: found.exercise.id }, today);
   if (!facts) return notFound({ kind: "unknown" });
+  const offer = await buildOffer(db, facts, input, today);
+  if (offer) {
+    return {
+      facts: {
+        found: true,
+        buttons_sent: true,
+        note: "The bot sends the substitutes for this exercise as buttons: write NO text about it.",
+      },
+      fallbackHtml: null,
+      offer,
+    };
+  }
   return { facts: { found: true, want: input.want ?? null, ...facts }, fallbackHtml: null };
 }

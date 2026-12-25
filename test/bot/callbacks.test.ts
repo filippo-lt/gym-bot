@@ -50,7 +50,6 @@ describe("callback data", () => {
     expect(cb.undoPlan("p:42", 0)).toBe("up:p:42:0");
     expect(parseCallback(cb.undoPlan("p:42", 3))).toEqual({ t: "up", key: "p:42", index: 3 });
     expect(parseCallback(cb.undoPlan("r:7", 0))).toEqual({ t: "up", key: "r:7", index: 0 });
-    expect(parseCallback("up:u:42:0")).toBeNull();
     expect(parseCallback("up:p:x:0")).toBeNull();
     expect(parseCallback("up:p:42")).toBeNull();
     expect(parseCallback(cb.pending(7, "ok"))).toEqual({ t: "pa", id: 7, act: "ok" });
@@ -106,6 +105,35 @@ describe("callback data", () => {
       "us:u:1",
       "us:q:1:0",
       "us:u:1:x",
+    ]) {
+      expect(parseCallback(bad), bad).toBeNull();
+    }
+  });
+});
+
+describe("substitute callbacks", () => {
+  it("round-trips within 64 bytes", () => {
+    const big = 999_999_999_999_999;
+    const data = cb.substitute(big, big, "2026-10-01");
+    expect(Buffer.byteLength(data)).toBeLessThanOrEqual(CALLBACK_MAX_BYTES);
+    expect(parseCallback(cb.substitute(3, 4, "2026-10-01"))).toEqual({
+      t: "sb",
+      pick: { from: 3, to: 4, date: "2026-10-01" },
+    });
+    expect(parseCallback(cb.substituteCancel())).toEqual({ t: "sb", pick: null });
+    expect(parseCallback("up:u:42:0")).toEqual({ t: "up", key: "u:42", index: 0 });
+  });
+
+  it("rejects junk", () => {
+    for (const bad of [
+      "sb:",
+      "sb:x:1",
+      "sb:1:2",
+      "sb:1:2:20261340",
+      "sb:1:2:20260230",
+      "sb:1:2:2026-10-01",
+      "sb:a:2:20261001",
+      "sb:1:2:20261001:1",
     ]) {
       expect(parseCallback(bad), bad).toBeNull();
     }
