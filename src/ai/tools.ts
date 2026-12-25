@@ -28,6 +28,7 @@ export type ToolName =
   | "get_alternatives"
   | "render_chart"
   | "show_exercise"
+  | "offer_review"
   | "log_sets"
   | "edit_last_entry"
   | "undo_last_entry"
@@ -46,6 +47,7 @@ export const READ_TOOLS: readonly string[] = [
   "get_alternatives",
   "render_chart",
   "show_exercise",
+  "offer_review",
 ];
 
 export function inputSchema(schema: z.ZodType): ToolDef["input_schema"] {
@@ -91,6 +93,12 @@ export const TOOLS: ToolDef[] = [
     input_schema: inputSchema(showExerciseInputSchema),
   },
   {
+    name: "offer_review",
+    description:
+      "Read-only. For general questions about how training is going ('how is my training going?', 'review my training', 'am I making progress overall?'). The bot sends buttons to pick the period of a coach review: end your turn with NO text. Not for one exercise (render_chart).",
+    input_schema: inputSchema(z.strictObject({})),
+  },
+  {
     name: "log_sets",
     description: `Stage the logging of sets for ONE exercise (nothing is saved yet; code decides whether to save or ask the user). Call it once per exercise: two exercises in one message means two calls. ${UNITS} Give exercise.slug only when you are sure, and always give exercise.said (the user's own words). Use "sets" as an array with one object per set, or as a uniform block with count (e.g. 3x8 at 60). If the user gives one RIR for the whole group, put it in "rir" (not on each set). List in guessed_fields anything the user did not say (e.g. "sets" when only reps were said, "reps", "load_kg"). For HSPU pass hspu_step only when the user names the variation. Omit day unless the user named one. Use day "today" only when the user says it was today or rejects an earlier day (then no make-up of an earlier session is proposed); otherwise a weekday only when named. Set clean for pull-ups/HSPU only when the user says it.`,
     input_schema: inputSchema(logSetsInputSchema),
@@ -115,7 +123,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: "save_memory",
     description:
-      "Stage remembering a LASTING limitation (injury, sore joint, exercise to avoid) or preference (equipment, exercise variant) the user states about themselves. Nothing is saved until the user confirms. Write content as a short neutral fact (e.g. 'left shoulder sensitive on dips'). Never use it for a one-off feeling or today's condition ('slept badly', 'tired today'): just reply.",
+      "Stage remembering a LASTING limitation (injury, sore joint, exercise to avoid), preference (equipment, exercise variant) or training goal (kind goal) the user states about themselves. Nothing is saved until the user confirms. Write content as a short neutral fact (e.g. 'left shoulder sensitive on dips'). Never use it for a one-off feeling or today's condition ('slept badly', 'tired today'): just reply.",
     input_schema: inputSchema(saveMemoryInputSchema),
   },
   {
@@ -212,6 +220,8 @@ export async function executeTool(
       if (!p.success) return invalid(p.error);
       return fromRead(await backend.showExercise(p.data));
     }
+    case "offer_review":
+      return fromRead(await backend.offerReview());
     case "save_memory": {
       const p = saveMemoryInputSchema.safeParse(rawInput);
       if (!p.success) return invalid(p.error);

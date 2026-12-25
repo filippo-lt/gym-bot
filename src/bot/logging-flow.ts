@@ -14,6 +14,7 @@ import type { IntentModel } from "../ai/model.js";
 import { checkNumbers } from "../ai/number-guard.js";
 import { buildDynamicText } from "../ai/prompt.js";
 import { APP_TIMEZONE } from "../config/constants.js";
+import { coachEnv } from "../config/env.js";
 import { logGroups } from "../db/schema/log.js";
 import { exercises, hspuLadder, plannedItems } from "../db/schema/plan.js";
 import type { Db } from "../db/seed-plan.js";
@@ -772,9 +773,20 @@ export function createFlow(deps: FlowDeps): Flow {
       heard = "";
       await appendMessage(db, chatId, "assistant", offerMemory(offer));
     }
-    if (offers.length > 0) {
+    // Period buttons of a review; they sit next to anything else in the message.
+    const review = backend.takeReview();
+    if (review) {
+      // Loaded here so the review code is not part of every cold start.
+      const { reviewMenu } = await import("./review-flow.js");
+      const menu = await reviewMenu(db, now);
+      await send(ctx, { ...menu, text: heard + menu.text });
+      heard = "";
+      await appendMessage(db, chatId, "assistant", "Offered a training review (period buttons).");
+    }
+    const cards = offers.length + (review ? 1 : 0);
+    if (cards > 0 && staged.length === 0) {
       // Something else was asked too (another exercise, a chart): that answer still goes out.
-      const rest = result.reads.length > offers.length && result.replyText;
+      const rest = result.reads.length > cards && result.replyText;
       if (!rest && !backend.takeChart()) return;
     }
     if (staged.length === 0 && result.swapRefusals.length > 0) {
@@ -1115,6 +1127,14 @@ export function createFlow(deps: FlowDeps): Flow {
     } catch {
       // voice not configured: show the usage without a cap
     }
+    let coachCap: number | null = null;
+    try {
+      coachCap = coachEnv().COACH_MONTHLY_USD_CAP;
+    } catch {
+      // coach not configured: show the cost without a cap
+    }
+    const { monthCostUsd } = await import("../review/store.js");
+    const coach = { spentUsd: await monthCostUsd(db, now), capUsd: coachCap };
     await send(
       ctx,
       formatUsage({
@@ -1127,6 +1147,7 @@ export function createFlow(deps: FlowDeps): Flow {
           month: ai?.monthlyTokenCap ?? null,
           sttSeconds: sttCap,
         },
+        coach,
       }),
     );
   }

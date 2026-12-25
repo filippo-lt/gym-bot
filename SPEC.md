@@ -70,6 +70,7 @@ Runtime rules:
   - After releasing, the holder checks the inbox once more and re-acquires if a row arrived in between.
 - **Idempotent writes:** every DB write from a message goes through `write_ledger (source_key, action_index)` **unique**, in the same transaction as the write. `source_key` = Telegram `update_id`, or the pending-action id for a ✅ confirmation. On retry, an existing ledger row means "already done" → treat as success, don't fail. (One message can create several groups, so the key is per action, not per message.)
 - **Cost guard:** log tokens per request; daily/monthly cap in env; above cap → reply "AI budget reached", commands still work.
+- **Coach budget:** training reviews (5.9) don't use the token caps. Each call's tokens and dollars are stored on its `reviews` row; before a call the cost of the largest possible one is added to the month's, and over `COACH_MONTHLY_USD_CAP` (default $10) the review is refused. A call whose usage is unknown counts as that reserve.
 
 ## 4. Security
 
@@ -293,6 +294,7 @@ Chat is the main interface; commands are fast shortcuts and a fallback when pars
 | `/history <exercise>` | Last sessions for an exercise |
 | `/chart <exercise>` | Progress chart as an image; `/chart volume` = weekly sets per muscle group; `/chart` alone shows buttons (main lifts with logged data) |
 | `/plan` | Plan overview: week, phase, what's coming next |
+| `/review` | A coach's review of this phase, the last 4 weeks or the whole plan (buttons; 5.9) |
 | `/export` | Send me a JSON + CSV backup of all data (also sent automatically every Sunday — Supabase free has no point-in-time restore) |
 | `/help` | List of commands and example phrases |
 
@@ -301,6 +303,12 @@ Chat is the main interface; commands are fast shortcuts and a fallback when pars
 - Charts when I ask about trends: load over time, reps over time, weekly volume per muscle group.
   - Load over time = e1RM per session (the engine's valid-set rules; deload/test weeks shaded, imported sessions drawn as estimates; pull-ups on system load). Reps over time = most reps in one set (HSPU: one series per ladder step; timed: longest hold). Pull-ups show both panels. Weekly volume = hard sets per plan week per muscle group (weighted, bodyweight_plus, bodyweight_reps, skill_ladder).
   - Rendered in the webhook: Vega-Lite spec → SVG (Vega, headless, pure JS) → PNG with `@resvg/resvg-js` (prebuilt binaries, no native build) and a bundled OFL font (Inter). No hosted chart service: the data never leaves the app.
+
+### 5.9 Training reviews
+On request (`/review`, or "how is my training going?" in chat) and by itself on the Sunday that ends a phase. Design: `docs/superpowers/specs/2026-12-25-reviews-design.md`.
+- Code picks the period and computes every fact and trend label (`improving` / `stuck` / `down` / `not enough data`); no free-text notes or class text go to the model. A line of the answer with a number that is not in the facts ends with "(coach's estimate)".
+- One Claude call in the background (`COACH_MODEL`), no tools. It never changes the plan or a load. The paid call happens at most once per review; anything but a complete answer is a failure, told once.
+- A `goal` memory item ("my goal is 10 clean pull-ups") is saved with a card like a limitation and used by the reviews.
 
 ## 6. Data model (starting point — refine in plan mode)
 
@@ -326,13 +334,14 @@ Chat is the main interface; commands are fast shortcuts and a fallback when pars
 - `usage_logs` (date, input_tokens, output_tokens, stt_seconds) — cost guard
 - `class_logs` (date, raw_text, photo_file_id, parsed jsonb, heavy_groups[])
 - `readiness_logs` (date, level, source: button|chat|derived, note)
-- `memory_items` (id, kind: alias|preference|limitation|weekly_summary, content, structured jsonb, created_at, confirmed, active)
+- `memory_items` (id, kind: alias|preference|limitation|weekly_summary|goal, content, structured jsonb, created_at, confirmed, active)
 - `pending_actions` (id, actions jsonb, reason, created_at, expires_at, status)
 - `conversation_state` (short rolling context: last ~10 messages)
+- `reviews` (id, trigger: asked|phase_end, plan_id, from_date, to_date, label, status: queued|running|ready|sent|failed, message_id, source_update_id, claimed_at, called_at, attempts, result jsonb, error, model, input_tokens, output_tokens, cost_usd, created_at, finished_at) — the queue of the training reviews and their cost; one open `asked` row, one `phase_end` row per plan and period
 
 ## 7. Claude tools (starting point)
 
-`get_session(date)`, `log_readiness(...)`, `propose_adjustment(date)`, `save_memory(...)`, `list_memory()`, `get_exercise_history(exercise, range)`, `suggest_load(exercise, date)`, `log_sets(...)`, `edit_last_entry(...)`, `undo_last_entry()`, `swap_exercise(exercise, replacement, scope)`, `get_alternatives(exercise)`, `log_class(...)`, `render_chart(metric: load | reps | volume, exercise?, weeks?)` (read tool: returns the computed numbers, the image is sent after the reply; one chart per message).
+`offer_review()` (read tool: the period buttons of a training review), `get_session(date)`, `log_readiness(...)`, `propose_adjustment(date)`, `save_memory(...)`, `list_memory()`, `get_exercise_history(exercise, range)`, `suggest_load(exercise, date)`, `log_sets(...)`, `edit_last_entry(...)`, `undo_last_entry()`, `swap_exercise(exercise, replacement, scope)`, `get_alternatives(exercise)`, `log_class(...)`, `render_chart(metric: load | reps | volume, exercise?, weeks?)` (read tool: returns the computed numbers, the image is sent after the reply; one chart per message).
 
 Tool results return computed facts. Claude never invents a number that isn't in a tool result.
 

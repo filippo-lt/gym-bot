@@ -21,7 +21,7 @@ One review runs at a time. If it fails or the budget is used up, the bot says so
 
 - A phase block is a run of consecutive weeks with one phase name (`groupPhases`), and a one-week phase (deload, taper, test) belongs to the block before it. The first plan gives weeks 1-4, 5-8, 9-12.
 - Weeks and dates come from `effective.ts` for the version that owns the date, never from `plans.weeks`.
-- A period never reaches into the future: its end is the smaller of its last day and today.
+- A period never starts before its plan and never reaches into the future: its end is the smaller of its last day and today.
 - No logged sets in the period: "Nothing logged in that period", no paid call.
 
 ## Facts (`src/review/facts.ts`)
@@ -29,7 +29,7 @@ One review runs at a time. If it fails or the budget is used up, the bot says so
 Read only, sequential reads, through the progression loaders and the chart series; the plan only through `effective.ts`. No free-text notes, no raw class text, no photo ids.
 
 - Period, plan week numbers, phase names, deload and test weeks.
-- Per week: planned training days, days trained, planned items skipped, sets per muscle group.
+- Per week: whether it is still in progress, planned training days (not today while nothing is logged, not days with only mobility), days trained, planned items skipped, sets per muscle group.
 - Per exercise with a log in the period (most sessions first, at most 20): one short line per session (at most 8, evenly the newest), first, best and latest e1RM or best reps / hold / HSPU step, and a trend label computed in code:
   - needs at least 3 comparable sessions (not deload, test, unclean or split-unknown), else `not enough data`;
   - `improving` when the best of the last two beats the best before them by more than 1% (or by at least 1 rep / 1 second);
@@ -50,7 +50,7 @@ Read only, sequential reads, through the progression loaders and the chart serie
 ## The call (`src/review/coach.ts`)
 
 - Model `COACH_MODEL`, default `claude-opus-5-6`, adaptive thinking, effort `medium`, structured output (`output_config.format`), `max_tokens` 8000, no SDK retry (a retry is paid again), timeout 65 s or the time left.
-- Output: `summary` (1-2 sentences), `improved` (0-4), `stuck` (0-3), `fatigue` (1-2 sentences), `changes` (1-2: what, why). Short, simple English.
+- Output: `summary` (1-2 sentences), `improved` (0-4), `stuck` (0-3), `fatigue` (1-2 sentences), `changes` (0-2: what, why). Short, simple English.
 - Rules in the prompt: only the facts; say when data is thin; never diagnose; pain means "stop and see a professional"; never give a working load for a next session; suggest changes, never claim one was made; a missed session is a fact, not a fault.
 - Anything but a complete, valid answer is a failure.
 

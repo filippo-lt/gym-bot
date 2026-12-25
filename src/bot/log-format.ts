@@ -63,6 +63,7 @@ export const HELP_TEXT = [
   "/history — last sessions of an exercise, e.g. /history squat",
   "/chart — progress chart, e.g. /chart squat or /chart volume",
   "/show — picture and form tips of an exercise, e.g. /show dips",
+  "/review — a coach's review of your training",
   "/undo — remove your last log",
   "/memory — what I remember about you",
   "/usage — AI and voice usage",
@@ -767,7 +768,10 @@ export function deleteQuestion(s: GroupSnapshot, id: number, now: Date): Message
 export function memoryList(items: MemoryItem[]): Message {
   if (items.length === 0) return { text: MEMORY_EMPTY, keyboard: [] };
   return {
-    text: ["Here is what I remember:", ...items.map((i) => `• ${esc(i.content)}`)].join("\n"),
+    text: [
+      "Here is what I remember:",
+      ...items.map((i) => `• ${i.kind === "goal" ? "Goal: " : ""}${esc(i.content)}`),
+    ].join("\n"),
     keyboard: items.map((i) => [{ text: `🗑 ${i.content.slice(0, 40)}`, data: cb.memory(i.id) }]),
   };
 }

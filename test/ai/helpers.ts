@@ -51,6 +51,10 @@ export function fakeBackend(): LoggingBackend & { calls: string[] } {
       calls.push(`alternatives:${i.exercise.said}`);
       return { facts: { found: true }, fallbackHtml: null };
     },
+    async offerReview() {
+      calls.push("review");
+      return { facts: {}, fallbackHtml: null };
+    },
     async stageSaveMemory(i: SaveMemoryInput) {
       calls.push(`memory:${i.kind}`);
       return { ok: true, action: { kind: "save_memory", input: i }, preview: "staged memory" };

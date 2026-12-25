@@ -5,7 +5,8 @@ import { hasValidSecretHeader } from "../src/http/auth.js";
 import { STOP_TAKING_AT_S } from "../src/runtime/constants.js";
 import { enqueue } from "../src/runtime/inbox.js";
 import { processChat } from "../src/runtime/process-chat.js";
-import { botHandlers } from "../src/runtime/telegram-runtime.js";
+import { hardEndMs } from "../src/runtime/row-budget.js";
+import { botHandlers, sendToOwner } from "../src/runtime/telegram-runtime.js";
 import { chatId, minimalUpdateSchema, senderId } from "../src/telegram/update.js";
 
 const SECRET_HEADER = "x-telegram-bot-api-secret-token";
@@ -69,6 +70,16 @@ export async function POST(request: Request): Promise<Response> {
         } catch (error) {
           console.error(
             "telegram: processing failed:",
+            error instanceof Error ? error.name : "unknown",
+          );
+        }
+        // After the chat, so its lease is free and logs go through while the coach thinks.
+        try {
+          const { runReviews } = await import("../src/review/run.js");
+          await runReviews(db, sendToOwner, hardEndMs(start));
+        } catch (error) {
+          console.error(
+            "telegram: review failed:",
             error instanceof Error ? error.name : "unknown",
           );
         }
