@@ -1540,6 +1540,7 @@ describe("/usage", () => {
         "AI today: 3,000 of 10,000 tokens (30%)",
         "AI this month: 3,000 of 100,000 tokens (3%)",
         "Voice today: 4 min",
+        "Coach this month: $0.00",
       ].join("\n"),
     ]);
   });
@@ -1579,6 +1580,7 @@ describe("/usage", () => {
         "AI today: 0 tokens",
         "AI this month: 0 tokens",
         "Voice today: 0 min",
+        "Coach this month: $0.00",
       ].join("\n"),
     ]);
   });

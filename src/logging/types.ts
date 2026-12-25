@@ -227,7 +227,8 @@ export const showExerciseInputSchema = z.strictObject({
 });
 export type ShowExerciseInput = z.infer<typeof showExerciseInputSchema>;
 
-export const MEMORY_KINDS = ["limitation", "preference"] as const;
+export const MEMORY_KINDS = ["limitation", "preference", "goal"] as const;
+export type SavedMemoryKind = (typeof MEMORY_KINDS)[number];
 export const MEMORY_CONTENT_MAX = 200;
 
 export const saveMemoryInputSchema = z.strictObject({
@@ -449,7 +450,7 @@ export type StagedAction =
   | { kind: "delete_group"; snapshot: GroupSnapshot }
   /** A plan change (M7). Always goes through a confirm card. */
   | { kind: "swap"; input: SwapExerciseInput; resolved: ResolvedSwap }
-  /** A lasting limitation/preference. Always goes through a confirm card (SPEC 5.6e). */
+  /** A lasting limitation/preference/goal. Always goes through a confirm card (SPEC 5.6e). */
   | { kind: "save_memory"; input: SaveMemoryInput }
   /** Band colour -> kg: it changes equipment, so it always goes through a confirm card. */
   | {
@@ -532,6 +533,8 @@ export interface LoggingBackend {
   renderChart(input: RenderChartInput): Promise<ReadResult>;
   /** Builds the picture card of one exercise; shares the one-picture slot with renderChart. */
   showExercise(input: ShowExerciseInput): Promise<ReadResult>;
+  /** Asks for the period buttons of a training review; the flow sends them. Starts nothing paid. */
+  offerReview(): Promise<ReadResult>;
   stageSaveMemory(input: SaveMemoryInput): Promise<StageResult>;
   stageReadiness(input: LogReadinessInput): Promise<StageResult>;
   stageBodyweight(input: LogBodyweightInput): Promise<StageResult>;
@@ -623,7 +626,7 @@ export type LedgerResult =
       afterGroup?: BeforeGroup;
     }
   | { kind: "delete"; snapshot: GroupSnapshot }
-  | { kind: "memory"; memoryId: number; memoryKind: "limitation" | "preference"; content: string }
+  | { kind: "memory"; memoryId: number; memoryKind: SavedMemoryKind; content: string }
   | { kind: "band"; colour: string; kg: number; previousKg: number | null; equipmentSlug: string }
   | {
       kind: "readiness";
@@ -687,8 +690,8 @@ export interface PromptContext {
   todayLabel: string;
   todayItems: { name: string; options: Candidate[]; prescription: string; status: string }[];
   aliases: { said: string; slug: string; name: string }[];
-  /** Active limitations and preferences, newest first, capped by size (SPEC 5.6e). */
-  memory: { kind: "limitation" | "preference"; content: string }[];
+  /** Active goals, limitations and preferences, newest first, capped by size (SPEC 5.6e). */
+  memory: { kind: SavedMemoryKind; content: string }[];
   pending: { summary: string; awaitingEdit: boolean } | null;
   /** Newest bot logs, formatted in code: edit_last_entry targets the first one. */
   lastSaved: { summary: string; sessionDate: string }[];

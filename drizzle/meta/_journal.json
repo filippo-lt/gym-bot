@@ -64,6 +64,13 @@
       "when": 1798127656940,
       "tag": "0008_perpetual_vengeance",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798188479444,
+      "tag": "0009_exotic_spectrum",
+      "breakpoints": true
     }
   ]
 }

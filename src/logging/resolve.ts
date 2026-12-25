@@ -797,7 +797,12 @@ export function createLoggingBackend(
   db: Db,
   now: Date | (() => Date),
   options: BackendOptions = {},
-): LoggingBackend & { takeChart(): PendingChart | null; takeOffers(): SubstituteOffer[] } {
+): LoggingBackend & {
+  takeChart(): PendingChart | null;
+  takeOffers(): SubstituteOffer[];
+  takeReview(): boolean;
+} {
+  let review = false;
   const slot: ChartSlot = { chart: null };
   const offers: SubstituteOffer[] = [];
   const clock = () => (typeof now === "function" ? now() : now);
@@ -820,6 +825,14 @@ export function createLoggingBackend(
     renderChart: (input) => readRenderChart(db, clock(), input, slot, options.buildChart),
     showExercise: (input) => readShowExercise(db, clock(), input, slot, options.buildCard),
     takeChart: () => slot.chart,
+    offerReview: async () => {
+      review = true;
+      return {
+        facts: { buttons_sent: "the bot shows the period buttons; write no text" },
+        fallbackHtml: null,
+      };
+    },
+    takeReview: () => review,
     stageSaveMemory: async (input) => stageSaveMemory(input),
     stageReadiness: async (input) => stageReadiness(input, clock()),
     stageBodyweight: async (input) => stageBodyweight(input, clock()),

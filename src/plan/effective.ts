@@ -141,6 +141,8 @@ export interface VersionIndex {
   /** The started plan's version at `date`, gap or not; null before the first plan. */
   startedVersionFor(date: string): VersionInfo | null;
   nextPlanAfter(planId: number): { planId: number; startDate: string } | null;
+  /** The plan weeks of one version, in week order. */
+  weeksOf(versionId: number): WeekInfo[];
   /** The plan week containing `date` under the version that renders it; null outside the plan. */
   weekOf(date: string): WeekInfo | null;
   /** Friday of that plan's week, using its version effective as of `asOf`. */
@@ -228,7 +230,17 @@ export async function loadVersionIndex(q: Q): Promise<VersionIndex> {
   };
   const focusOf = (planId: number | null, weekday: Weekday): string =>
     ordered.find((p) => p.plan.id === planId)?.plan.dayFocus?.[weekday] ?? DAY_FOCUS[weekday];
-  return { versions, versionFor, startedVersionFor, nextPlanAfter, weekOf, fridayOf, focusOf };
+  const weeksOf = (versionId: number) => weeksByVersion.get(versionId) ?? [];
+  return {
+    versions,
+    versionFor,
+    startedVersionFor,
+    nextPlanAfter,
+    weeksOf,
+    weekOf,
+    fridayOf,
+    focusOf,
+  };
 }
 
 /** The plan version that renders `date` (Rome calendar date, YYYY-MM-DD). */

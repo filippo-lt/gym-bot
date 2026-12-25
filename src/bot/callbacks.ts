@@ -73,6 +73,8 @@ export const cb = {
   chart: (exerciseId: number | "v") => `ch:${exerciseId}`,
   /** /show for one exercise. Not part of CallbackAction: parsed by parseShowCallback. */
   show: (exerciseId: number) => `sh:${exerciseId}`,
+  /** A training review of one period (ISO dates). Parsed by parseReviewCallback. */
+  review: (from: string, to: string) => `rv:${from.replaceAll("-", "")}:${to.replaceAll("-", "")}`,
 };
 
 /** YYYYMMDD as an ISO date; null for 20261340 and the like (it must survive a round trip). */
@@ -218,4 +220,12 @@ export function parseChartCallback(data: string): { exerciseId: number } | { vol
 export function parseShowCallback(data: string): { exerciseId: number } | null {
   const m = /^sh:(\d{1,9})$/.exec(data);
   return m ? { exerciseId: Number(m[1]) } : null;
+}
+
+/** `rv:<yyyymmdd>:<yyyymmdd>`: handled by its own bot handler, outside the logging flow's dispatch. */
+export function parseReviewCallback(data: string): { from: string; to: string } | null {
+  const m = /^rv:(\d{8}):(\d{8})$/.exec(data);
+  const from = m ? isoDate(m[1] as string) : null;
+  const to = m ? isoDate(m[2] as string) : null;
+  return from && to ? { from, to } : null;
 }

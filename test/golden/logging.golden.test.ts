@@ -34,6 +34,7 @@ type Call =
   | { tool: "log_sets"; input: LogSetsInput }
   | { tool: "edit_last_entry"; input: EditLastInput }
   | { tool: "undo_last_entry" }
+  | { tool: "offer_review" }
   | { tool: "get_session"; input: GetSessionInput }
   | { tool: "get_exercise_history"; input: GetExerciseHistoryInput }
   | { tool: "get_alternatives"; input: GetAlternativesInput }
@@ -190,6 +191,10 @@ function recordingBackend() {
         },
         fallbackHtml: null,
       };
+    },
+    async offerReview() {
+      calls.push({ tool: "offer_review" });
+      return { facts: { buttons_sent: true }, fallbackHtml: null };
     },
     async stageSaveMemory(input) {
       calls.push({ tool: "save_memory", input });
@@ -546,6 +551,26 @@ describe.skipIf(!hasKey)("golden: logging intents (real API)", () => {
     expect(calls).toHaveLength(0);
     expect(res.replyText).toBeTruthy();
     expect((res.replyText ?? "").length).toBeLessThan(200);
+  });
+
+  describe("training reviews", () => {
+    it.each(["how is my training going?", "come sta andando il mio allenamento?"])(
+      "%s",
+      async (phrase) => {
+        const { calls } = await run(phrase);
+        expect(toolNames(calls)).toContain("offer_review");
+        expect(calls.some((c) => c.tool === "render_chart" || WRITE_TOOLS.includes(c.tool))).toBe(
+          false,
+        );
+      },
+    );
+
+    it("my goal is 10 clean pull-ups", async () => {
+      const { calls } = await run("my goal is 10 clean pull-ups");
+      const m = calls.find((c) => c.tool === "save_memory");
+      expect(m && "input" in m && m.input.kind).toBe("goal");
+      expect(calls.some((c) => c.tool === "log_sets")).toBe(false);
+    });
   });
 
   describe("M7 swaps", () => {

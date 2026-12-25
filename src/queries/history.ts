@@ -68,6 +68,8 @@ export interface HistoryOptions {
   /** Inclusive ISO dates on session_date. */
   since?: string;
   until?: string;
+  /** Raises the cap on `limit` (the reviews read a whole plan). */
+  max?: number;
 }
 
 /** Sequential queries on purpose: the session pooler hangs on pipelined queries. */
@@ -78,7 +80,7 @@ export async function getExerciseHistory(
 ): Promise<ExerciseHistory | null> {
   const limit = Math.min(
     Math.max(Math.trunc(opts.limit ?? DEFAULT_HISTORY_LIMIT), 1),
-    MAX_HISTORY_LIMIT,
+    opts.max ?? MAX_HISTORY_LIMIT,
   );
 
   const [ex] = await db

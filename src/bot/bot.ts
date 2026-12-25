@@ -13,7 +13,12 @@ import { type ExerciseLookup, lookupExercise } from "../queries/exercise-lookup.
 import { type ExerciseHistory, getExerciseHistory } from "../queries/history.js";
 import { getPlanOverview, nextItem, type PlanOverview } from "../queries/plan-overview.js";
 import { SHOW_FAILED } from "../queries/show-tool.js";
-import { parseChartCallback, parseHistoryCallback, parseShowCallback } from "./callbacks.js";
+import {
+  parseChartCallback,
+  parseHistoryCallback,
+  parseReviewCallback,
+  parseShowCallback,
+} from "./callbacks.js";
 import { trySendFallback } from "./chart-fallback.js";
 import { createExportCommand } from "./export-command.js";
 import { esc, formatSession, formatWeek, hiddenItemIds } from "./format.js";
@@ -333,6 +338,13 @@ export function createBot(deps: BotDeps): Bot {
     await sendCard(ctx, cardRequest(found.exercise));
   });
 
+  // The review code loads only when a review is asked for.
+  bot.command("review", async (ctx) => {
+    const { reviewMenu } = await import("./review-flow.js");
+    const menu = await reviewMenu(deps.db, deps.now());
+    await ctx.reply(menu.text, withKeyboard(menu));
+  });
+
   bot.command("undo", (ctx) => flow.undoCommand(ctx));
   bot.command("memory", (ctx) => flow.memoryCommand(ctx));
   bot.command("usage", (ctx) => flow.usageCommand(ctx));
@@ -364,6 +376,13 @@ export function createBot(deps: BotDeps): Bot {
     const exercise = await exerciseById(deps.db, parsed.exerciseId);
     if (!exercise) return void (await ctx.reply(SHOW_UNKNOWN, html));
     await sendCard(ctx, cardRequest(exercise));
+  });
+
+  bot.callbackQuery(/^rv:/, async (ctx) => {
+    const parsed = parseReviewCallback(ctx.callbackQuery.data);
+    if (!parsed) return void (await ctx.answerCallbackQuery());
+    const { reviewTap } = await import("./review-flow.js");
+    await reviewTap(ctx, deps.db, deps.now(), parsed);
   });
 
   // /readiness, /class and the HSPU card: their own handlers, not the logging flow's.

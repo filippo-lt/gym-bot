@@ -1,3 +1,4 @@
+import { waitUntil } from "@vercel/functions";
 import { sql } from "drizzle-orm";
 import { getDb } from "../../src/db/client.js";
 import { requireCronAuth } from "../../src/http/auth.js";
@@ -6,6 +7,7 @@ import { runDueJobs } from "../../src/jobs/runner.js";
 import { STOP_TAKING_AT_S } from "../../src/runtime/constants.js";
 import { chatsWithOpenRows, purgeOldRows } from "../../src/runtime/inbox.js";
 import { type ProcessSummary, processChat } from "../../src/runtime/process-chat.js";
+import { hardEndMs } from "../../src/runtime/row-budget.js";
 import { botHandlers, sendFileToOwner, sendToOwner } from "../../src/runtime/telegram-runtime.js";
 
 function errorCode(error: unknown): string {
@@ -61,6 +63,17 @@ export async function GET(request: Request): Promise<Response> {
         );
       }
     }
+    // The fallback of the webhook's run, after the answer: the caller must not wait for the coach.
+    waitUntil(
+      (async () => {
+        try {
+          const { runReviews } = await import("../../src/review/run.js");
+          await runReviews(db, sendToOwner, hardEndMs(start));
+        } catch (error) {
+          console.error("tick: review failed", error instanceof Error ? error.name : "");
+        }
+      })(),
+    );
     return Response.json({ ok: true, swept, jobs });
   } catch (error) {
     console.error(
