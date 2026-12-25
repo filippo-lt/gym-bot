@@ -2,25 +2,31 @@
 
 Where GymBot stands, what is still open, and what comes next. Update this file at the end of every milestone or fix round. SPEC.md stays the source of truth for behaviour; this file is the progress log.
 
-_Last updated: 19 Oct 2026 (M6–M9 live-tested in Telegram Web on Mon 19 Oct; fixes for what it found are in a PR to `dev`, not deployed yet)._
+_Last updated: 25 Dec 2026 (release PR #33 and the next plan are live)._
 
-## Engine rules for the next plan (24 Dec 2026): not merged, not deployed
+## Go-live of the next plan (25 Dec 2026): live
+
+Run in this order, each step checked: `pnpm backup`, migration `0008`, merge of `dev` to `main` (#33), `pnpm exercises:seed` (81 added, 113 in total), `pnpm plan:seed` with the next plan and its own overrides file, `pnpm telegram:setup`. Every row of the backup is unchanged. The next plan starts Mon 11 Jan 2027; until then the bot shows no session (by design, the days between two plans). The plan files are private and not in this repo.
+
+Not tested in Telegram yet: `/show`, plan notes and the new Friday, RED and HSPU rules. Known limits: the HSPU step-up doesn't check the number of sets; dips and chin-ups can't store added weight.
+
+## Engine rules for the next plan (24 Dec 2026): live (#32, #33)
 
 Friday after a heavy class also reduces `vertical_pull` and `front_lever` (new tag) and offers a skip for `vertical_press`; no reduction raises sets, and timed holds are reduced too. A RED day shows the front lever at easy volume and asks for no pull-up max test (test week keeps its text). HSPU advance needs the step's own minimum reps and ignores `easy` sessions; the test row shows the plan's text. No migration.
 
-## Show an exercise: picture and form tips (24 Dec 2026): merged to `dev`, not deployed
+## Show an exercise: picture and form tips (24 Dec 2026): live (#31, #33)
 
 `/show dips`, `/show` (today's exercises as buttons) and "show me how to do a face pull" send a picture card with form tips (design: `docs/superpowers/specs/2026-12-24-show-exercise-design.md`). No migration, no new env var. **After the deploy, run `pnpm telegram:setup <url>`** so `/show` appears in the command menu. The new exercises of the list below are only found once `pnpm exercises:seed` has run.
 
-## Coaching notes in the session (24 Dec 2026): merged to `dev`, not deployed
+## Coaching notes in the session (24 Dec 2026): live (#30, #33)
 
 `/today`, `/session`, `/next` and the morning message show the plan's note under each open exercise (pain rules, stop rules, missed-day rules), and `get_session` returns it as `plan_note`. Before, a note appeared only on a heavy Thursday without advice. A swapped exercise keeps the note, prefixed with the planned exercise's name. No migration.
 
-## Exercise list and front lever steps (24 Dec 2026): merged to `dev`, not deployed
+## Exercise list and front lever steps (24 Dec 2026): live (#28, #33)
 
 About 100 exercises the bot and the plan writer know, and the front lever as one exercise per position (design: `docs/superpowers/specs/2026-12-24-exercise-list-design.md`). No migration. **After the deploy, run `pnpm exercises:seed` on production** (`--dry-run` first), only with the owner's OK. The three new equipment steps (kettlebell 4 kg, weight-stack machine 5 kg, plate-loaded machine 5 kg) are guesses to confirm.
 
-## Two plans (24 Dec 2026): merged to `dev`, not deployed
+## Two plans (24 Dec 2026): live (#26, #33)
 
 Several plans can now live in one database (design: `docs/superpowers/specs/2026-12-24-two-plans-design.md`). The next plan starts Mon 11 Jan 2027; its content is not written yet. **Migration `0008` must be applied before deploying** (`pnpm db:migrate`; it backfills `weekly_metrics.plan_id` with the first plan). The old history import script stops working against the migrated database until the new code is used.
 
